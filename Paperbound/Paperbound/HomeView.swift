@@ -6,6 +6,7 @@ struct HomeView: View {
     @State private var editing: Level?
     @State private var playing: Level?
     @State private var showScanner = false
+    @State private var pendingScan: Level?
     @State private var deleting: Level?
     @State private var showGuide = false
 
@@ -78,7 +79,9 @@ struct HomeView: View {
         }
         .fullScreenCover(item:$editing) { level in EditorView(initial:level).environmentObject(library) }
         .fullScreenCover(item:$playing) { level in PlayView(level:level) }
-        .sheet(isPresented:$showScanner) { ScanView { level in showScanner = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { editing = level } } }
+        .sheet(isPresented:$showScanner,onDismiss:{
+            if let level = pendingScan { pendingScan = nil; editing = level }
+        }) { ScanView { level in pendingScan = level; showScanner = false } }
         .sheet(isPresented:$showGuide) { DrawingGuide() }
         .confirmationDialog("Delete this world?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting = nil }}),titleVisibility:.visible) {
             Button("Delete world",role:.destructive) { if let level = deleting { library.delete(level) }; deleting = nil }
@@ -187,3 +190,4 @@ struct LevelCanvas: View {
         }.accessibilityLabel("Level preview, \(level.columns) by \(level.rows) cells")
     }
 }
+

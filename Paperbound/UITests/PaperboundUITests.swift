@@ -10,7 +10,7 @@ final class PaperboundUITests: XCTestCase {
         let open = app.buttons["Open in editor"]
         XCTAssertTrue(open.waitForExistence(timeout:30)); reveal(open,in:app); open.tap()
         XCTAssertTrue(app.buttons["editor.menu"].waitForExistence(timeout:8))
-        app.buttons["editor.menu"].tap(); app.buttons["Recheck drawing colors"].tap()
+        openRecheck(app)
         XCTAssertTrue(app.staticTexts["Rechecking your saved photo"].waitForExistence(timeout:8),"First Recheck must receive its saved photo, never an empty import screen")
         let photo = app.descendants(matching:.any)["scan.photo"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout:8))
@@ -26,13 +26,22 @@ final class PaperboundUITests: XCTestCase {
         XCTAssertTrue(app.buttons["editor.done"].waitForExistence(timeout:8)); app.buttons["editor.done"].tap()
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["editWorld"].firstMatch.waitForExistence(timeout:20)); app.buttons["editWorld"].firstMatch.tap()
-        app.buttons["editor.menu"].tap(); app.buttons["Recheck drawing colors"].tap()
+        openRecheck(app)
         XCTAssertTrue(app.staticTexts["Rechecking your saved photo"].waitForExistence(timeout:8))
         XCTAssertTrue(app.buttons["scan.assignment.4"].waitForExistence(timeout:8),"Source photo and ink assignments must survive saving and relaunch")
         snapshot("11-recheck-after-relaunch")
     }
     private func reveal(_ element:XCUIElement,in app:XCUIApplication) {
         for _ in 0..<8 { if element.isHittable { return }; app.swipeUp() }
+    }
+    private func openRecheck(_ app:XCUIApplication) {
+        let visible = NSPredicate(format:"isHittable == true")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:visible,object:app.buttons["editor.test"])],timeout:15),.completed,"The editor must be visible after scanner dismissal")
+        // SwiftUI wraps toolbar menus in nested accessibility buttons. Tap the
+        // visible control's center, then verify its actual menu opens.
+        app.buttons["editor.menu"].coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        XCTAssertTrue(app.buttons["Recheck drawing colors"].waitForExistence(timeout:5))
+        app.buttons["Recheck drawing colors"].tap()
     }
     func testEditorAndPlatformer() throws {
         continueAfterFailure = false
@@ -106,3 +115,4 @@ final class PaperboundUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
+

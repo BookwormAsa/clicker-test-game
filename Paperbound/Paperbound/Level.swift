@@ -223,6 +223,8 @@ enum InkMatcher {
             var accepted = d < 4+6*tolerance
             if sample.kind == 0 { accepted = d < 3 && abs(p.l-s.l) < 10 }
             if s.chroma < 4 && p.chroma > 6 { accepted = false }
+            if s.chroma < 4 && abs(p.l-s.l) > 12 { accepted = false }
+            if sample.kind != 0 && s.chroma >= 4 && p.chroma < max(2,s.chroma*0.15) { accepted = false }
             if sample.kind != 0 && p.chroma > 4 && s.chroma > 4 {
                 let cosine = (p.a*s.a+p.b*s.b)/(p.chroma*s.chroma)
                 let ratio = p.chroma/s.chroma

@@ -216,7 +216,8 @@ struct ScanView: View {
         let px = min(cg.width-1,Int(x*CGFloat(cg.width))), py = min(cg.height-1,Int(y*CGFloat(cg.height)))
         guard let crop = cg.cropping(to:CGRect(x:max(0,px-2),y:max(0,py-2),width:min(5,cg.width-max(0,px-2)),height:min(5,cg.height-max(0,py-2)))), let pixels = DrawingReader.rgba(crop) else { return }
         // Use a real pixel from the patch instead of averaging a narrow stroke
-        // with white paper. The median luminance rejects isolated camera noise.
+        // with white paper. A low luminance quantile retains a one-pixel stroke
+        // across this patch while rejecting a single isolated noise pixel.
         var colors: [MarkerColor] = []
         for i in stride(from:0,to:pixels.count,by:4) {
             colors.append(MarkerColor(r:Double(pixels[i])/255,g:Double(pixels[i+1])/255,b:Double(pixels[i+2])/255))
@@ -226,7 +227,7 @@ struct ScanView: View {
             return first < second
         }
         guard !colors.isEmpty else { return }
-        pickedInk = PickedInk(color:colors[max(0,colors.count/4)])
+        pickedInk = PickedInk(color:colors[max(0,colors.count/10)])
     }
 
     private func straighten() {

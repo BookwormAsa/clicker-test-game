@@ -30,6 +30,11 @@ import Foundation
         } }
         precondition(ColorClassifier.classify(r:0.8,g:0.7,b:0.6,tolerance:1) == .empty,"Weak paper-like color must not be forced into orange")
         let grayInk = MarkerColor(r:0.60,g:0.60,b:0.60)
+        let white = MarkerColor(r:1,g:1,b:1)
+        let paleInk = MarkerColor(r:0.85,g:0.88,b:0.85)
+        let lightGray = MarkerColor(r:0.8,g:0.8,b:0.8)
+        precondition(InkMatcher.classify(white,samples:[InkSample(color:lightGray,kind:1),InkSample(color:paleInk,kind:5)],tolerance:1) == nil,"Learned faint ink must never capture white paper")
+        precondition(InkMatcher.classify(paleInk,samples:[InkSample(color:paleInk,kind:3)],tolerance:0.5) == .crate,"A learned shade can map to any behavior")
         let faintGreen = MarkerColor(r:0.52,g:0.58,b:0.54), faintPurple = MarkerColor(r:0.58,g:0.55,b:0.62)
         precondition(ColorClassifier.classify(r:faintGreen.r,g:faintGreen.g,b:faintGreen.b,tolerance:0.5,matches:[1:grayInk,5:faintGreen]) == .ice,"Sampling black must not swallow an explicitly sampled faint green")
         precondition(ColorClassifier.classify(r:faintPurple.r,g:faintPurple.g,b:faintPurple.b,tolerance:0.5,matches:[1:grayInk,3:faintPurple]) == .crate,"Sampling black must not swallow an explicitly sampled faint purple")
@@ -50,3 +55,4 @@ import Foundation
         print("Level checks passed: serialization, contour geometry, old-level compatibility, nine colors, dark/faded ink and marker calibration")
     }
 }
+

@@ -148,7 +148,7 @@ struct EditorView: View {
         .fullScreenCover(isPresented:$play) { PlayView(level:level) }
         .sheet(isPresented:$settings) { settingsSheet }
         .sheet(isPresented:$showGuide) { DrawingGuide() }
-        .sheet(item:$scanRequest) { request in
+        .sheet(item:$scanRequest,onDismiss:{ if pendingScan != nil { showReplace = true } }) { request in
             ScanView(sourceImage:request.image,savedSamples:request.samples,savedSensitivity:request.sensitivity) { scanned in
                 if request.recheck && scanned.paper?.imageWidth == level.paper?.imageWidth && scanned.paper?.imageHeight == level.paper?.imageHeight {
                     checkpoint()
@@ -161,12 +161,12 @@ struct EditorView: View {
                     scanRequest = nil
                 } else {
                     pendingScan = scanned; scanRequest = nil
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { showReplace = true }
                 }
             }
         }
         .confirmationDialog("Replace this canvas with the scan? You can undo this.",isPresented:$showReplace,titleVisibility:.visible) {
-            Button("Replace canvas") { if var scanned = pendingScan { checkpoint(); scanned.id = level.id; scanned.name = level.name; level = scanned; library.save(level) } }
+            Button("Replace canvas") { if var scanned = pendingScan { checkpoint(); scanned.id = level.id; scanned.name = level.name; level = scanned; library.save(level) }; pendingScan = nil }
+            Button("Cancel",role:.cancel) { pendingScan = nil }
         }
         .fileExporter(isPresented:$exporter,document:LevelDocument(level:level),contentType:.json,defaultFilename:level.name) { result in if case .failure(let error) = result { issue = error.localizedDescription } }
         .fileImporter(isPresented:$importer,allowedContentTypes:[.json]) { result in
@@ -227,3 +227,4 @@ struct EditorView: View {
     }
     private func finishStroke() { if first != nil { library.save(level) }; first = nil; previous = nil; strokeBase = nil }
 }
+
