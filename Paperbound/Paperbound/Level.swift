@@ -1,8 +1,22 @@
 import Foundation
 
 enum Tile: Int, Codable, CaseIterable, Identifiable {
-    case empty, solid, hazard, crate, bounce, ice, star
+    case empty, solid, hazard, crate, bounce, ice, star, speed, lowGravity, checkpoint
     var id: Int { rawValue }
+    var colorName: String {
+        switch self {
+        case .empty: return "White"
+        case .solid: return "Black"
+        case .hazard: return "Red"
+        case .crate: return "Purple"
+        case .bounce: return "Blue"
+        case .ice: return "Green"
+        case .star: return "Yellow"
+        case .speed: return "Orange"
+        case .lowGravity: return "Cyan"
+        case .checkpoint: return "Pink"
+        }
+    }
     var name: String {
         switch self {
         case .empty: return "Erase"
@@ -12,6 +26,9 @@ enum Tile: Int, Codable, CaseIterable, Identifiable {
         case .bounce: return "Bounce"
         case .ice: return "Slippery"
         case .star: return "Star"
+        case .speed: return "Speed pad"
+        case .lowGravity: return "Low gravity"
+        case .checkpoint: return "Checkpoint"
         }
     }
     var symbol: String {
@@ -23,6 +40,9 @@ enum Tile: Int, Codable, CaseIterable, Identifiable {
         case .bounce: return "arrow.up.to.line"
         case .ice: return "wind"
         case .star: return "star.fill"
+        case .speed: return "forward.fill"
+        case .lowGravity: return "moon.stars.fill"
+        case .checkpoint: return "flag.fill"
         }
     }
     var hex: UInt32 {
@@ -34,6 +54,9 @@ enum Tile: Int, Codable, CaseIterable, Identifiable {
         case .bounce: return 0x428BEB
         case .ice: return 0x48AE76
         case .star: return 0xEABA38
+        case .speed: return 0xF58225
+        case .lowGravity: return 0x22CCDD
+        case .checkpoint: return 0xF265B3
         }
     }
 }
@@ -69,7 +92,7 @@ struct PaperDrawing: Codable, Equatable {
         (1...12288).contains(imageWidth) && (1...12288).contains(imageHeight) &&
         (1...2048).contains(maskWidth) && (1...2048).contains(maskHeight) && mask.count == maskWidth*maskHeight &&
         backgroundPNG.count <= 64_000_000 && objects.count <= 1024 && shapes.count <= 4096 &&
-        shapes.allSatisfy { [1,2,4,5].contains($0.kind) && $0.points.count >= 3 && $0.points.count <= 20000 && $0.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y) } } &&
+        shapes.allSatisfy { [1,2,4,5,7,8,9].contains($0.kind) && $0.points.count >= 3 && $0.points.count <= 20000 && $0.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y) } } &&
         objects.allSatisfy { [3,6].contains($0.kind) && $0.imagePNG.count <= 16_000_000 && $0.bounds.x.isFinite && $0.bounds.y.isFinite && $0.bounds.width.isFinite && $0.bounds.height.isFinite && $0.bounds.width > 0 && $0.bounds.height > 0 && $0.bounds.x >= 0 && $0.bounds.y >= 0 && $0.bounds.x+$0.bounds.width <= 1.001 && $0.bounds.y+$0.bounds.height <= 1.001 }
     }
 }
@@ -106,8 +129,8 @@ struct Level: Codable, Identifiable, Equatable {
     }
     var isValid: Bool {
         (24...128).contains(columns) && (16...72).contains(rows) && tiles.count == columns * rows &&
-        tiles.allSatisfy { (0...6).contains($0) } && contains(spawn.x, spawn.y) && contains(goal.x, goal.y) && name.count <= 100 &&
-        (paper?.isValid ?? true) && (paperEdits?.allSatisfy { $0.key >= 0 && $0.key < tiles.count && (0...6).contains($0.value) } ?? true)
+        tiles.allSatisfy { (0...9).contains($0) } && contains(spawn.x, spawn.y) && contains(goal.x, goal.y) && name.count <= 100 &&
+        (paper?.isValid ?? true) && (paperEdits?.allSatisfy { $0.key >= 0 && $0.key < tiles.count && (0...9).contains($0.value) } ?? true)
     }
     var starCount: Int { tiles.filter { $0 == Tile.star.rawValue }.count + (paper?.objects.filter { $0.kind == Tile.star.rawValue }.count ?? 0) }
     var warnings: [String] {
@@ -159,30 +182,37 @@ struct Level: Codable, Identifiable, Equatable {
         for c in [Cell(x:11,y:27),Cell(x:24,y:27),Cell(x:37,y:24),Cell(x:47,y:27),Cell(x:55,y:30)] { l.set(.star,c.x,c.y) }
         for y in 30...32 { for x in 50...51 { l.set(.crate,x,y) } }
         l.spawn = Cell(x:4,y:31); l.goal = Cell(x:59,y:31)
+        l.set(.checkpoint,8,32)
         return l
     }
 }
 
-// Pure color logic shared by the image importer and executable tests.
+struct MarkerColor: Codable, Equatable {
+    var r: Double; var g: Double; var b: Double
+}
+
 enum ColorClassifier {
-    static func classify(r: Double, g: Double, b: Double, tolerance: Double) -> Tile {
-        let high = max(r,g,b), low = min(r,g,b), delta = high-low
-        let saturation = high == 0 ? 0 : delta/high
-        if high < 0.20 + tolerance*0.20 && saturation < 0.62 { return .solid }
-        guard saturation > 0.32-tolerance*0.12, high > 0.24 else { return .empty }
-        var hue: Double
-        if delta == 0 { return .empty }
-        if high == r { hue = (g-b)/delta }
-        else if high == g { hue = 2+(b-r)/delta }
-        else { hue = 4+(r-g)/delta }
+    static func hsv(r:Double,g:Double,b:Double) -> (h:Double,s:Double,v:Double,chroma:Double) {
+        let high = max(r,g,b), low = min(r,g,b), d = high-low
+        guard d > 0.00001 else { return (0,0,high,0) }
+        var hue = high == r ? (g-b)/d : high == g ? 2+(b-r)/d : 4+(r-g)/d
         hue *= 60; if hue < 0 { hue += 360 }
-        switch hue {
-        case 0..<25, 335...360: return .hazard
-        case 35..<78: return .star
-        case 78..<170: return .ice
-        case 185..<255: return .bounce
-        case 255..<325: return .crate
-        default: return .empty
+        return (hue,d/max(high,0.00001),high,d)
+    }
+    static func hueDistance(_ a:Double,_ b:Double) -> Double { let d = abs(a-b); return min(d,360-d) }
+    static func classify(r:Double,g:Double,b:Double,tolerance:Double,matches:[Int:MarkerColor] = [:]) -> Tile {
+        let c = hsv(r:r,g:g,b:b)
+        if c.v < 0.32 && c.chroma < 0.085 && c.s < 0.35 { return .solid }
+        var minSaturation = 0.13-tolerance*0.09
+        if let faintest = matches.values.map({ hsv(r:$0.r,g:$0.g,b:$0.b).s }).min() { minSaturation = min(minSaturation,max(0.025,faintest*0.45)) }
+        guard c.s >= minSaturation, c.chroma > 0.025-tolerance*0.01, c.v > 0.045 else {
+            return c.v < 0.22+tolerance*0.18 ? .solid : .empty
         }
+        var hues: [(Tile,Double)] = [(.hazard,0),(.speed,30),(.star,55),(.ice,135),(.lowGravity,185),(.bounce,220),(.crate,280),(.checkpoint,325)]
+        for i in hues.indices {
+            if let sample = matches[hues[i].0.rawValue] { hues[i].1 = hsv(r:sample.r,g:sample.g,b:sample.b).h }
+        }
+        return hues.min { hueDistance(c.h,$0.1) < hueDistance(c.h,$1.1) }?.0 ?? .empty
     }
 }
+

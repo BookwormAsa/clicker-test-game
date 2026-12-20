@@ -7,7 +7,7 @@ enum PaperGeometry {
         guard width > 0, height > 0, mask.count == width*height else { return [] }
         let stride = width+1
         var shapes: [PaperShape] = []
-        for kind in [1,2,4,5] {
+        for kind in [1,2,4,5,7,8,9] {
             var edges: [Int:[Int]] = [:]
             func same(_ x:Int,_ y:Int) -> Bool { x >= 0 && y >= 0 && x < width && y < height && mask[y*width+x] == UInt8(kind) }
             for y in 0..<height { for x in 0..<width where same(x,y) {

@@ -4,7 +4,8 @@ import UIKit
 private enum Body {
     static let ground: UInt32 = 1, hero: UInt32 = 2, hazard: UInt32 = 4, box: UInt32 = 8
     static let bounce: UInt32 = 16, ice: UInt32 = 32, star: UInt32 = 64, goal: UInt32 = 128, rag: UInt32 = 256
-    static let surfaces = ground | box | bounce | ice
+    static let speed: UInt32 = 512, lowGravity: UInt32 = 1024, checkpoint: UInt32 = 2048
+    static let surfaces = ground | box | bounce | ice | speed
 }
 
 final class PlatformScene: SKScene, SKPhysicsContactDelegate {
@@ -36,6 +37,9 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
     private var ragParts: [SKNode] = []
     private var facing = 1
     private var diagnosticClock = 0.0
+    private var checkpointPosition: CGPoint?
+    private var pendingCheckpoint = false
+    private var speedTime = 0.0
     private let tileSize: CGFloat = 24
     private var worldWidth: CGFloat { CGFloat(level.columns)*tileSize }
     private var worldHeight: CGFloat { worldWidth/level.aspect }
@@ -59,13 +63,15 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
         if !down, let body = actor.physicsBody, body.velocity.dy > 210 { body.velocity.dy = 210 }
         jumpHeld = down
     }
-    func restart() {
+    func restart(fromCheckpoint:Bool = false) {
+        if !fromCheckpoint { checkpointPosition = nil }
         physicsWorld.removeAllJoints(); removeAllActions(); removeAllChildren()
         root = SKNode(); addChild(root)
         follow = SKCameraNode(); addChild(follow); camera = follow
         dead = false; won = false; pendingDeath = false; pendingBounce = false; pendingWin = false; pendingStars.removeAll(); ragParts.removeAll()
         status.dead = false; status.won = false; status.stars = 0; status.message = ""
         elapsed = 0; status.elapsed = 0; lastTime = 0; jumpLock = 0; coyote = 0; bounceLock = 0
+        speedTime = 0; pendingCheckpoint = false
         releaseControls(); audio.stop()
         facing = 1
         buildBackground(); buildPaper(); buildTiles(); buildMarkers(); spawn()
@@ -112,10 +118,13 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             case .hazard: body.categoryBitMask = Body.hazard
             case .bounce: body.categoryBitMask = Body.bounce
             case .ice: body.categoryBitMask = Body.ice
+            case .speed: body.categoryBitMask = Body.speed
+            case .lowGravity: body.categoryBitMask = Body.lowGravity
+            case .checkpoint: body.categoryBitMask = Body.checkpoint
             default: body.categoryBitMask = Body.ground
             }
             body.friction = shape.kind == Tile.ice.rawValue ? 0 : 0.35
-            body.collisionBitMask = Body.hero | Body.box | Body.rag
+            body.collisionBitMask = (shape.kind == Tile.lowGravity.rawValue || shape.kind == Tile.checkpoint.rawValue) ? 0 : Body.hero | Body.box | Body.rag
             body.contactTestBitMask = Body.hero | Body.rag
             // Geometry is intentionally invisible: only the original photo shows.
             root.addChild(node)
@@ -174,9 +183,13 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             body.linearDamping = 0.25; body.angularDamping = 1.5; body.usesPreciseCollisionDetection = true
         case .bounce: body.categoryBitMask = Body.bounce
         case .ice: body.categoryBitMask = Body.ice
+        case .speed: body.categoryBitMask = Body.speed
+        case .lowGravity: body.categoryBitMask = Body.lowGravity
+        case .checkpoint: body.categoryBitMask = Body.checkpoint
         default: break
         }
         body.collisionBitMask = Body.surfaces | Body.hero | Body.rag | Body.hazard
+        if tile == .lowGravity || tile == .checkpoint { body.collisionBitMask = 0 }
         body.contactTestBitMask = Body.hero | Body.rag
         root.addChild(node)
         let line = SKShapeNode(rectOf:CGSize(width:max(2,actual.width-6),height:2),cornerRadius:1)
@@ -186,8 +199,8 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             path.move(to:CGPoint(x:-hw,y:-hh)); path.addLine(to:CGPoint(x:hw,y:hh)); path.move(to:CGPoint(x:-hw,y:hh)); path.addLine(to:CGPoint(x:hw,y:-hh))
             let cross = SKShapeNode(path:path); cross.strokeColor = UIColor.white.withAlphaComponent(0.45); cross.lineWidth = 2; node.addChild(cross)
         }
-        if tile == .bounce || tile == .ice || tile == .hazard {
-            let label = SKLabelNode(fontNamed:"AvenirNext-Bold"); label.text = tile == .bounce ? "↑" : tile == .hazard ? "!" : "≈"
+        if [.bounce,.ice,.hazard,.speed,.lowGravity,.checkpoint].contains(tile) {
+            let label = SKLabelNode(fontNamed:"AvenirNext-Bold"); label.text = tile == .bounce ? "↑" : tile == .hazard ? "!" : tile == .speed ? "»" : tile == .lowGravity ? "↓" : tile == .checkpoint ? "⚑" : "≈"
             label.fontSize = min(18,actual.height-2); label.fontColor = .white; label.verticalAlignmentMode = .center; node.addChild(label)
         }
     }
@@ -217,8 +230,13 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
     }
     private func spawn() {
         actor = SKNode(); actor.position = point(level.spawn); actor.position.y += 13; actor.zPosition = 10
-        artwork = SKSpriteNode(texture:HeroArt.texture); artwork.size = CGSize(width:30,height:52); actor.addChild(artwork)
-        let body = SKPhysicsBody(rectangleOf:CGSize(width:22,height:46))
+        if let checkpointPosition { actor.position = checkpointPosition }
+        artwork = SKSpriteNode(texture:HeroArt.texture); artwork.size = CGSize(width:30,height:52); artwork.xScale = -1; actor.addChild(artwork)
+        let body = SKPhysicsBody(bodies:[
+            SKPhysicsBody(rectangleOf:CGSize(width:22,height:24)),
+            SKPhysicsBody(circleOfRadius:11,center:CGPoint(x:0,y:-12)),
+            SKPhysicsBody(circleOfRadius:11,center:CGPoint(x:0,y:12))
+        ])
         body.mass = 0.65; body.allowsRotation = false; body.friction = 0; body.restitution = 0; body.linearDamping = 0
         body.usesPreciseCollisionDetection = true; body.categoryBitMask = Body.hero
         body.collisionBitMask = Body.surfaces | Body.hazard; body.contactTestBitMask = Body.hazard | Body.bounce | Body.star | Body.goal | Body.box
@@ -240,13 +258,20 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             jumpBuffer = max(0,jumpBuffer-dt); jumpLock = max(0,jumpLock-dt); bounceLock = max(0,bounceLock-dt)
             let direction: CGFloat = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0)
             let icy = ground?.categoryBitMask == Body.ice
-            let target: CGFloat = direction*235
+            speedTime = ground?.categoryBitMask == Body.speed ? 0.45 : max(0,speedTime-dt)
+            let lowGravity = material(at:actor.position) == .lowGravity
+            body.affectedByGravity = !lowGravity
+            if lowGravity { body.velocity.dy -= CGFloat(dt)*500 }
+            let target: CGFloat = direction*(speedTime > 0 ? 380 : 235)
+            if direction != 0 && (ground != nil || coyote > 0) && jumpLock <= 0 && body.velocity.dy < 180 {
+                assistOverInk(direction:direction)
+            }
             let acceleration: CGFloat = direction == 0 ? (ground == nil ? 450 : icy ? 120 : 2500) : (ground == nil ? 1450 : icy ? 700 : 2600)
             let change = acceleration*CGFloat(dt)
             if !icy { body.velocity.dx = target }
             else if body.velocity.dx < target { body.velocity.dx = min(target,body.velocity.dx+change) }
             else { body.velocity.dx = max(target,body.velocity.dx-change) }
-            if direction != 0 { facing = direction < 0 ? -1 : 1; artwork.xScale = CGFloat(facing) }
+            if direction != 0 { facing = direction < 0 ? -1 : 1; artwork.xScale = -CGFloat(facing) }
             if jumpBuffer > 0 && coyote > 0 {
                 body.velocity.dy = 620; jumpBuffer = 0; coyote = 0; jumpLock = 0.14
                 puff(at:CGPoint(x:actor.position.x,y:actor.position.y-23),color:color(.solid),count:5)
@@ -264,15 +289,21 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             }
             pendingStars.removeAll()
             if pendingWin { pendingWin = false; finish() }
+            if pendingCheckpoint {
+                pendingCheckpoint = false; checkpointPosition = actor.position
+                status.message = "Checkpoint saved"
+                puff(at:actor.position,color:color(.checkpoint),count:8)
+                run(.sequence([.wait(forDuration:2),.run { [weak self] in self?.status.message = "" }]),withKey:"message")
+            }
         }
         updateCamera(snap:false)
         if ProcessInfo.processInfo.arguments.contains("--ui-testing"), clock-diagnosticClock > 0.1 {
             diagnosticClock = clock
-            status.diagnostic = "x=\(Int(actor.position.x));facing=\(facing);sounds=\(audio.playCount);paper=\(level.paper != nil)"
+            status.diagnostic = "x=\(Int(actor.position.x));facing=\(facing);mirror=\(Int(artwork.xScale));sounds=\(audio.playCount);paper=\(level.paper != nil);checkpoint=\(checkpointPosition != nil)"
         }
     }
     private func supportingBody() -> SKPhysicsBody? {
-        guard let body = actor.physicsBody, body.velocity.dy < 50 else { return nil }
+        guard let body = actor.physicsBody, body.velocity.dy < 180 else { return nil }
         var result: SKPhysicsBody?
         for x in [CGFloat(-8),0,8] {
             let from = CGPoint(x:actor.position.x+x,y:actor.position.y-21)
@@ -282,6 +313,41 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             }
         }
         return result
+    }
+    private func material(at position:CGPoint) -> Tile {
+        let nx = position.x/worldWidth, ny = 1-position.y/worldHeight
+        guard nx >= 0, ny >= 0, nx < 1, ny < 1 else { return .empty }
+        let x = Int(nx*CGFloat(level.columns)), y = Int(ny*CGFloat(level.rows))
+        if level.paperEdits?[y*level.columns+x] != nil || level.paper == nil { return level.tile(x,y) }
+        guard let paper = level.paper else { return .empty }
+        let px = min(paper.maskWidth-1,Int(nx*CGFloat(paper.maskWidth))), py = min(paper.maskHeight-1,Int(ny*CGFloat(paper.maskHeight)))
+        return Tile(rawValue:Int(paper.mask[py*paper.maskWidth+px])) ?? .empty
+    }
+    private func walkablePoint(x:CGFloat,from:CGFloat,to:CGFloat) -> CGPoint? {
+        var best: CGPoint?
+        physicsWorld.enumerateBodies(alongRayStart:CGPoint(x:x,y:from),end:CGPoint(x:x,y:to)) { body,point,normal,_ in
+            if body.categoryBitMask & (Body.ground | Body.ice | Body.bounce | Body.speed) != 0 && normal.dy > 0.5 {
+                if best == nil || point.y > best!.y { best = point }
+            }
+        }
+        return best
+    }
+    private func assistOverInk(direction:CGFloat) {
+        guard let body = actor.physicsBody else { return }
+        let feet = actor.position.y-23
+        if let top = walkablePoint(x:actor.position.x+direction*13,from:feet+12.5,to:feet-4) {
+            let rise = top.y-feet
+            if rise > 0.5 && rise <= 12 {
+                var blocked = false
+                physicsWorld.enumerateBodies(alongRayStart:CGPoint(x:actor.position.x,y:actor.position.y+22),end:CGPoint(x:actor.position.x,y:actor.position.y+23+rise)) { candidate,_,_,_ in
+                    if candidate.categoryBitMask & (Body.surfaces | Body.hazard) != 0 { blocked = true }
+                }
+                if !blocked { actor.position.y += rise+0.15; body.velocity.dy = max(0,body.velocity.dy); return }
+            }
+        }
+        if body.velocity.dy <= 0, let top = walkablePoint(x:actor.position.x,from:feet+1,to:feet-8), feet-top.y > 0.5 {
+            actor.position.y = top.y+23.15; body.velocity.dy = 0
+        }
     }
     func didBegin(_ contact:SKPhysicsContact) {
         let a = contact.bodyA, b = contact.bodyB
@@ -295,6 +361,7 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
         guard !dead, !won, a.categoryBitMask == Body.hero || b.categoryBitMask == Body.hero else { return }
         let other = a.categoryBitMask == Body.hero ? b : a
         switch other.categoryBitMask {
+        case Body.checkpoint: pendingCheckpoint = true
         case Body.hazard: pendingDeath = true
         case Body.star: if let node = other.node, !pendingStars.contains(where:{$0 === node}) { pendingStars.append(node) }
         case Body.goal: pendingWin = true

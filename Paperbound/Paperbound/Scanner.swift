@@ -5,6 +5,7 @@ import Vision
 import CoreImage
 
 struct ScanView: View {
+    var sourceImage: UIImage? = nil
     var onImport: (Level) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var photo: PhotosPickerItem?
@@ -14,7 +15,7 @@ struct ScanView: View {
     @State private var issue: String?
     @State private var busy = false
     @State private var preview: Level?
-    @State private var sensitivity = 0.5
+    @State private var sensitivity = 0.65
     @State private var columns = 768
     @State private var left = 0.0
     @State private var top = 0.0
@@ -22,6 +23,8 @@ struct ScanView: View {
     @State private var bottom = 1.0
     @State private var overlay = false
     @State private var generation = 0
+    @State private var sampling: Tile?
+    @State private var markerMatches: [Int:MarkerColor] = [:]
 
     var body: some View {
         NavigationStack {
@@ -38,6 +41,7 @@ struct ScanView: View {
                         VStack(spacing:12) {
                             GeometryReader { geo in
                                 Image(uiImage:image).resizable().scaledToFit()
+                                    .frame(width:geo.size.width,height:geo.size.height)
                                     .overlay {
                                         GeometryReader { frame in
                                             let s = fitted(image.size,in:frame.size)
@@ -47,6 +51,8 @@ struct ScanView: View {
                                                 .position(x:origin.x+s.width*(left+right)/2,y:origin.y+s.height*(top+bottom)/2)
                                         }
                                     }
+                                    .contentShape(Rectangle())
+                                    .gesture(SpatialTapGesture().onEnded { sample($0.location,in:geo.size) })
                             }.frame(height:240)
                             HStack {
                                 Button("Auto-straighten") { straighten() }.disabled(busy)
@@ -60,6 +66,21 @@ struct ScanView: View {
                                 cropSlider("Bottom",value:$bottom,range:min(1,top+0.1)...1)
                             }
                         }.padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
+                        VStack(alignment:.leading,spacing:10) {
+                            Text(sampling.map { "Tap your \($0.colorName.lowercased()) ink in the photo above." } ?? "Match your own markers (optional)").font(.caption.bold())
+                            ScrollView(.horizontal,showsIndicators:false) {
+                                HStack(spacing:8) {
+                                    ForEach(Tile.allCases.filter { $0 != .empty && $0 != .solid }) { tile in
+                                        Button { sampling = tile } label: {
+                                            Label(tile.colorName,systemImage:markerMatches[tile.rawValue] == nil ? "eyedropper" : "checkmark")
+                                                .font(.caption.bold()).padding(10).background(tile.color.opacity(0.15),in:Capsule())
+                                                .overlay(Capsule().stroke(sampling == tile ? tile.color : .clear,lineWidth:2))
+                                        }
+                                    }
+                                }
+                            }
+                            if !markerMatches.isEmpty { Button("Reset marker matches") { markerMatches = [:]; sampling = nil; detect() }.font(.caption) }
+                        }
                         Picker("Collision precision",selection:$columns) { Text("Fast").tag(512); Text("Balanced").tag(768); Text("Precise").tag(1024) }.pickerStyle(.segmented)
                         HStack { Text("Color sensitivity").font(.caption.bold()); Slider(value:$sensitivity,in:0...1,onEditingChanged:{ if !$0 { detect() } }) }
                         Button { detect() } label: { Label(busy ? "Reading colors…" : "Update preview",systemImage:"wand.and.stars").frame(maxWidth:.infinity) }.buttonStyle(.bordered).disabled(busy)
@@ -90,6 +111,7 @@ struct ScanView: View {
             }
         }
         .onChange(of:columns) { _ in detect() }
+        .onAppear { if image == nil, let sourceImage { receive(sourceImage) } }
         .alert("Photo import",isPresented:Binding(get:{issue != nil},set:{if !$0 { issue = nil }})) { Button("OK") { issue = nil } } message: { Text(issue ?? "") }
     }
     private func cropSlider(_ title:String,value:Binding<Double>,range:ClosedRange<Double>) -> some View {
@@ -117,15 +139,29 @@ struct ScanView: View {
         guard let cropped = croppedImage(), let cg = cropped.cgImage else { return }
         generation += 1; let token = generation
         busy = true
-        let detail = columns, tolerance = sensitivity
+        let detail = columns, tolerance = sensitivity, matches = markerMatches
         DispatchQueue.global(qos:.userInitiated).async {
-            let result = DrawingReader.read(cg,columns:detail,sensitivity:tolerance)
+            let result = DrawingReader.read(cg,columns:detail,sensitivity:tolerance,matches:matches)
             DispatchQueue.main.async {
                 guard generation == token else { return }
                 preview = result; busy = false
                 if result == nil { issue = "Couldn't read that image." }
             }
         }
+    }
+    private func sample(_ point:CGPoint,in bounds:CGSize) {
+        guard let tile = sampling, let image, let cg = image.cgImage else { return }
+        let fit = fitted(image.size,in:bounds)
+        let x = (point.x-(bounds.width-fit.width)/2)/fit.width
+        let y = (point.y-(bounds.height-fit.height)/2)/fit.height
+        guard (0...1).contains(x), (0...1).contains(y) else { return }
+        let px = min(cg.width-1,Int(x*CGFloat(cg.width))), py = min(cg.height-1,Int(y*CGFloat(cg.height)))
+        guard let crop = cg.cropping(to:CGRect(x:max(0,px-2),y:max(0,py-2),width:min(5,cg.width-max(0,px-2)),height:min(5,cg.height-max(0,py-2)))), let pixels = DrawingReader.rgba(crop) else { return }
+        let count = pixels.count/4
+        let rgb = (0..<3).map { c in (0..<count).reduce(0.0) { $0+Double(pixels[$1*4+c])/255 }/Double(count) }
+        let color = MarkerColor(r:rgb[0],g:rgb[1],b:rgb[2])
+        guard ColorClassifier.hsv(r:color.r,g:color.g,b:color.b).s > 0.025 else { issue = "Tap a colored ink mark rather than the paper."; return }
+        markerMatches[tile.rawValue] = color; sampling = nil; detect()
     }
     private func straighten() {
         guard let cg = image?.cgImage else { return }
@@ -161,7 +197,7 @@ struct ScanView: View {
 struct DrawingPalette: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("Your six-color toolkit").font(.headline)
+            Text("Your nine-color toolkit").font(.headline)
             ForEach(Tile.allCases.filter { $0 != .empty }) { tile in
                 Label(tile.name,systemImage:tile.symbol).foregroundStyle(tile.color).font(.subheadline.bold())
             }

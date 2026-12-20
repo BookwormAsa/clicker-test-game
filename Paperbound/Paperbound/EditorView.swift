@@ -1,8 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 private enum EditTool: String, CaseIterable {
-    case brush = "Brush", line = "Line", rectangle = "Box", fill = "Fill", spawn = "Start", goal = "Finish", pan = "Pan"
+    case pan = "Zoom / Pan", brush = "Brush", line = "Line", rectangle = "Box", fill = "Fill", spawn = "Start", goal = "Finish"
     var symbol: String {
         switch self {
         case .brush: return "paintbrush.pointed"
@@ -11,7 +12,7 @@ private enum EditTool: String, CaseIterable {
         case .fill: return "drop.fill"
         case .spawn: return "person.fill"
         case .goal: return "flag.checkered"
-        case .pan: return "hand.draw"
+        case .pan: return "hand.pinch"
         }
     }
 }
@@ -36,7 +37,7 @@ struct EditorView: View {
     @Environment(\.scenePhase) private var phase
     @State private var level: Level
     @State private var tile: Tile = .solid
-    @State private var tool: EditTool = .brush
+    @State private var tool: EditTool = .pan
     @State private var undo: [Level] = []
     @State private var redo: [Level] = []
     @State private var strokeBase: Level?
@@ -48,6 +49,7 @@ struct EditorView: View {
     @State private var play = false
     @State private var settings = false
     @State private var scan = false
+    @State private var scanSource: UIImage?
     @State private var showReplace = false
     @State private var pendingScan: Level?
     @State private var exporter = false
@@ -65,15 +67,15 @@ struct EditorView: View {
                     Divider().frame(height:22)
                     Button { grid.toggle() } label: { Image(systemName:grid ? "grid.circle.fill" : "grid.circle") }
                     Image(systemName:"minus.magnifyingglass").font(.caption)
-                    Slider(value:$zoom,in:1...4).frame(maxWidth:170).accessibilityLabel("Canvas zoom")
+                    Slider(value:$zoom,in:0.5...5).frame(maxWidth:170).accessibilityLabel("Canvas zoom")
                     Image(systemName:"plus.magnifyingglass").font(.caption)
                     Spacer(minLength:0)
                     Button { settings = true } label: { Image(systemName:"slider.horizontal.3") }
                 }.padding(.horizontal,18).frame(height:48)
                 GeometryReader { geometry in
-                    ScrollView([.horizontal,.vertical]) {
-                        let width = max(geometry.size.width-32,640)*zoom
-                        let height = width/level.aspect
+                    let width = max(180,geometry.size.width-32)
+                    let height = width/level.aspect
+                    ZoomCanvas(zoom:$zoom,size:CGSize(width:width,height:height),navigationEnabled:tool == .pan) {
                         LevelCanvas(level:level,showGrid:grid)
                             .frame(width:width,height:height)
                             .overlay {
@@ -88,8 +90,7 @@ struct EditorView: View {
                             }
                             .clipShape(RoundedRectangle(cornerRadius:8))
                             .shadow(color:.black.opacity(0.08),radius:12,y:4)
-                            .padding(16)
-                    }.background(Color(hex:0xE4E2DC))
+                    }
                 }
                 VStack(spacing:12) {
                     ScrollView(.horizontal,showsIndicators:false) {
@@ -101,20 +102,21 @@ struct EditorView: View {
                                         .background(tool == item ? Color.ink : Color.ink.opacity(0.05),in:Capsule())
                                 }
                                 .accessibilityIdentifier("tool.\(item.rawValue)")
+                                .accessibilityAddTraits(tool == item ? .isSelected : [])
                             }
                         }
                     }
-                    HStack(spacing:8) {
+                    ScrollView(.horizontal,showsIndicators:false) { HStack(spacing:8) {
                         ForEach(Tile.allCases) { color in
                             Button { tile = color; if [.pan,.spawn,.goal].contains(tool) { tool = .brush } } label: {
                                 Image(systemName:color.symbol).font(.system(size:17,weight:.bold))
-                                    .frame(maxWidth:.infinity).frame(height:40)
+                                    .frame(width:44,height:44)
                                     .foregroundStyle(color == .empty ? Color.ink : .white)
                                     .background(color.color,in:RoundedRectangle(cornerRadius:10))
                                     .overlay(RoundedRectangle(cornerRadius:10).stroke(tile == color ? Color.accent : .clear,lineWidth:3).padding(-3))
                             }.accessibilityLabel(color.name).accessibilityAddTraits(tile == color ? .isSelected : [])
                         }
-                    }
+                    }.padding(4) }
                     HStack {
                         Text(hint).font(.caption).foregroundStyle(.secondary)
                         Spacer()
@@ -127,7 +129,10 @@ struct EditorView: View {
                     ToolbarItem(placement:.navigationBarLeading) { Button("Done") { finishStroke(); library.save(level); dismiss() }.accessibilityIdentifier("editor.done") }
                     ToolbarItemGroup(placement:.navigationBarTrailing) {
                         Menu {
-                            Button { scan = true } label: { Label("Scan drawing",systemImage:"camera") }
+                            Button { scanSource = nil; scan = true } label: { Label("Scan drawing",systemImage:"camera") }
+                            if let paper = level.paper {
+                                Button { scanSource = PaperImages.restored(paper); scan = true } label: { Label("Recheck drawing colors",systemImage:"eyedropper.halffull") }
+                            }
                             Button { exporter = true } label: { Label("Export level",systemImage:"square.and.arrow.up") }
                             Button { importer = true } label: { Label("Import level JSON",systemImage:"square.and.arrow.down") }
                             Button { showGuide = true } label: { Label("Color guide",systemImage:"questionmark.circle") }
@@ -139,7 +144,7 @@ struct EditorView: View {
         .fullScreenCover(isPresented:$play) { PlayView(level:level) }
         .sheet(isPresented:$settings) { settingsSheet }
         .sheet(isPresented:$showGuide) { DrawingGuide() }
-        .sheet(isPresented:$scan) { ScanView { scanned in pendingScan = scanned; scan = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { showReplace = true } } }
+        .sheet(isPresented:$scan) { ScanView(sourceImage:scanSource) { scanned in pendingScan = scanned; scan = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { showReplace = true } } }
         .confirmationDialog("Replace this canvas with the scan? You can undo this.",isPresented:$showReplace,titleVisibility:.visible) {
             Button("Replace canvas") { if var scanned = pendingScan { checkpoint(); scanned.id = level.id; scanned.name = level.name; level = scanned; library.save(level) } }
         }
@@ -161,7 +166,7 @@ struct EditorView: View {
         switch tool {
         case .spawn: return "Tap clear space above ground to place the start."
         case .goal: return "Tap clear space above ground to place the finish."
-        case .pan: return "Drag to pan. Use the slider to zoom."
+        case .pan: return "Pinch to zoom. Drag to pan. Choose a drawing tool when you're ready."
         case .fill: return "Tap an enclosed region to fill it."
         default: return "\(tile.name) · drag to \(tool.rawValue.lowercased()). Auto-saved after each stroke."
         }

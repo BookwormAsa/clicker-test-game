@@ -16,10 +16,14 @@ import Foundation
         precondition(level.tile(0,0) == .bounce && level.tile(4,4) == .hazard && level.tile(0,35) == .solid)
         let before = level; level.set(.star,-1,0); precondition(level == before)
         level.spawn = level.goal; precondition(!level.warnings.isEmpty)
-        let colors: [(Double,Double,Double,Tile)] = [(0.05,0.05,0.05,.solid),(0.9,0.1,0.1,.hazard),(0.65,0.2,0.9,.crate),(0.1,0.3,0.9,.bounce),(0.1,0.8,0.3,.ice),(0.95,0.8,0.1,.star),(1,1,1,.empty),(0.8,0.8,0.8,.empty)]
+        let colors: [(Double,Double,Double,Tile)] = [(0.05,0.05,0.05,.solid),(0.9,0.1,0.1,.hazard),(0.65,0.2,0.9,.crate),(0.1,0.3,0.9,.bounce),(0.1,0.8,0.3,.ice),(0.95,0.8,0.1,.star),(1,0.5,0,.speed),(0.1,0.8,0.9,.lowGravity),(1,0.4,0.75,.checkpoint),(0.10,0.04,0.15,.crate),(0.04,0.14,0.07,.ice),(0.82,0.90,0.84,.ice),(0.70,0.65,0.78,.crate),(1,1,1,.empty),(0.8,0.8,0.8,.empty)]
         for (r,g,b,tile) in colors {
-            precondition(ColorClassifier.classify(r:r,g:g,b:b,tolerance:0.5) == tile,"Drawing colors must map to the six documented objects")
+            precondition(ColorClassifier.classify(r:r,g:g,b:b,tolerance:0.5) == tile,"Nine colors, including dark and faded ink, must classify correctly: \(tile)")
         }
+        let customPurple = MarkerColor(r:0.28,g:0.35,b:0.76)
+        precondition(ColorClassifier.classify(r:customPurple.r,g:customPurple.g,b:customPurple.b,tolerance:0.5,matches:[3:customPurple]) == .crate)
+        let customGreen = MarkerColor(r:0.2,g:0.7,b:0.62)
+        precondition(ColorClassifier.classify(r:customGreen.r,g:customGreen.g,b:customGreen.b,tolerance:0.5,matches:[5:customGreen]) == .ice)
         var mask = [UInt8](repeating:0,count:100)
         for y in 2..<8 { for x in 2..<4 { mask[y*10+x] = 1 } }
         for y in 6..<8 { for x in 4..<8 { mask[y*10+x] = 1 } }
@@ -34,6 +38,6 @@ import Foundation
         let legacyData = try JSONSerialization.data(withJSONObject:legacy.filter { $0.key != "paper" && $0.key != "paperEdits" })
         let decodedLegacy = try JSONDecoder().decode(Level.self,from:legacyData)
         precondition(decodedLegacy.isValid,"Older levels must remain loadable")
-        print("Level checks passed: serialization, validation, brush, flood fill, bounds, markers, six-color classifier")
+        print("Level checks passed: serialization, contour geometry, old-level compatibility, nine colors, dark/faded ink and marker calibration")
     }
 }

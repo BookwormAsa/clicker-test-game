@@ -64,7 +64,7 @@ struct PlayView: View {
                 if run.status.dead && !paused {
                     VStack(spacing:12) {
                         Text("A little paper tumble.").font(.title3.bold())
-                        Button { run.scene.restart() } label: { Label("Try again",systemImage:"arrow.clockwise").font(.headline).foregroundStyle(.white).padding(.horizontal,28).padding(.vertical,14) }.buttonStyle(.borderedProminent)
+                        Button { run.scene.restart(fromCheckpoint:true) } label: { Label("Try again",systemImage:"arrow.clockwise").font(.headline).foregroundStyle(.white).padding(.horizontal,28).padding(.vertical,14) }.buttonStyle(.borderedProminent)
                         Button("Back to editor / worlds") { leave() }.font(.caption.bold())
                     }.padding(24).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24))
                         .frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,40)

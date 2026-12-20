@@ -1,6 +1,20 @@
 import UIKit
 
 enum PaperImages {
+    static func restored(_ paper:PaperDrawing) -> UIImage? {
+        guard let background = image(paper.backgroundPNG,id:paper.id) else { return nil }
+        let size = CGSize(width:paper.imageWidth,height:paper.imageHeight)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size:size,format:format).image { _ in
+            background.draw(in:CGRect(origin:.zero,size:size))
+            for object in paper.objects {
+                if let cutout = image(object.imagePNG,id:object.id) {
+                    let b = object.bounds
+                    cutout.draw(in:CGRect(x:b.x*size.width,y:b.y*size.height,width:b.width*size.width,height:b.height*size.height))
+                }
+            }
+        }
+    }
     static let cache: NSCache<NSString,UIImage> = {
         let cache = NSCache<NSString,UIImage>(); cache.countLimit = 64; cache.totalCostLimit = 96_000_000; return cache
     }()
@@ -29,18 +43,31 @@ enum DrawingReader {
         guard let provider = CGDataProvider(data:data as CFData), let cg = CGImage(width:width,height:height,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent) else { return nil }
         return UIImage(cgImage:cg).pngData()
     }
-    static func read(_ image:CGImage,columns detail:Int,sensitivity:Double) -> Level? {
+    static func read(_ image:CGImage,columns detail:Int,sensitivity:Double,matches:[Int:MarkerColor] = [:]) -> Level? {
         let scale = min(1,Double(detail)/Double(max(image.width,image.height)))
         let w = max(8,Int((Double(image.width)*scale).rounded())), h = max(8,Int((Double(image.height)*scale).rounded()))
         guard let pixels = rgba(image,width:w,height:h), let full = rgba(image) else { return nil }
+        // Neutralize lighting casts for recognition only. The displayed photo
+        // continues to use its untouched source pixels.
+        var channels = [[Double](),[Double](),[Double]()]
+        for i in stride(from:0,to:w*h,by:8) { for c in 0..<3 { channels[c].append(Double(pixels[i*4+c])/255) } }
+        let white = channels.map { values -> Double in let sorted = values.sorted(); return max(0.65,sorted[min(sorted.count-1,Int(Double(sorted.count)*0.95))]) }
+        func normalized(_ r:Double,_ g:Double,_ b:Double) -> MarkerColor { MarkerColor(r:min(1,r/white[0]),g:min(1,g/white[1]),b:min(1,b/white[2])) }
+        let samples = matches.mapValues { normalized($0.r,$0.g,$0.b) }
         var mask = [UInt8](repeating:0,count:w*h)
         for i in 0..<w*h {
-            mask[i] = UInt8(ColorClassifier.classify(r:Double(pixels[i*4])/255,g:Double(pixels[i*4+1])/255,b:Double(pixels[i*4+2])/255,tolerance:sensitivity).rawValue)
+            let c = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)
+            mask[i] = UInt8(ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue)
         }
+        let originalMask = mask
+        if w > 2 && h > 2 { for y in 1..<h-1 { for x in 1..<w-1 where originalMask[y*w+x] == 0 {
+            let neighbors = [originalMask[(y-1)*w+x],originalMask[(y+1)*w+x],originalMask[y*w+x-1],originalMask[y*w+x+1]]
+            for ink in Set(neighbors) where ink != 0 { if neighbors.filter({ $0 == ink }).count >= 3 { mask[y*w+x] = ink; break } }
+        } } }
         // Label purple and yellow components at contour resolution. Their visible
         // cutouts are taken from the ORIGINAL pixels, not the classification map.
         var labels = [Int](repeating:-1,count:w*h)
-        var regions: [(kind:Int,minX:Int,minY:Int,maxX:Int,maxY:Int)] = []
+        var regions: [(kind:Int,minX:Int,minY:Int,maxX:Int,maxY:Int,hue:Double)] = []
         for i in 0..<w*h where mask[i] == 3 || mask[i] == 6 {
             guard labels[i] == -1 else { continue }
             let kind = mask[i], label = regions.count
@@ -60,7 +87,8 @@ enum DrawingReader {
             if queue.count < 4 {
                 for p in queue { labels[p] = -2; mask[p] = 0 }
             }
-            regions.append((Int(kind),max(0,minX-1),max(0,minY-1),min(w-1,maxX+1),min(h-1,maxY+1)))
+            let seed = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)
+            regions.append((Int(kind),max(0,minX-1),max(0,minY-1),min(w-1,maxX+1),min(h-1,maxY+1),ColorClassifier.hsv(r:seed.r,g:seed.g,b:seed.b).h))
         }
         var background = full
         var objects: [PaperObject] = []
@@ -80,12 +108,10 @@ enum DrawingReader {
                     if nx >= 0 && ny >= 0 && nx < w && ny < h && labels[ny*w+nx] == label { belongs = true }
                 } }
                 guard belongs else { continue }
-                let r = Double(full[source])/255, g = Double(full[source+1])/255, b = Double(full[source+2])/255
-                let high = max(r,g,b), low = min(r,g,b), d = high-low
-                var hue = d == 0 ? -1 : high == r ? (g-b)/d : high == g ? 2+(b-r)/d : 4+(r-g)/d
-                if hue >= -6 && d > 0 { hue *= 60; if hue < 0 { hue += 360 } }
-                let matches = region.kind == 3 ? (250...330).contains(hue) : (30...80).contains(hue)
-                guard matches, d > 0.015 else { continue }
+                let c = normalized(Double(full[source])/255,Double(full[source+1])/255,Double(full[source+2])/255)
+                let hsv = ColorClassifier.hsv(r:c.r,g:c.g,b:c.b)
+                let kind = ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue
+                guard kind == region.kind || (hsv.chroma > 0.012 && ColorClassifier.hueDistance(hsv.h,region.hue) < 24) else { continue }
                 let dest = ((y-y0)*cw+x-x0)*4
                 for c in 0..<4 { cutout[dest+c] = full[source+c]; background[source+c] = 255 }
                 painted += 1

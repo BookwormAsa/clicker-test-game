@@ -94,7 +94,7 @@ struct DrawingGuide: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Six colors. A whole world.") {
+                Section("Nine colors. A whole world.") {
                     ForEach(Tile.allCases.filter { $0 != .empty }) { tile in
                         Label { VStack(alignment:.leading) {
                             Text(tile.name).font(.headline)
@@ -121,6 +121,9 @@ struct DrawingGuide: View {
         case .bounce: return "Blue · automatic spring pads"
         case .ice: return "Green · slippery solid ground"
         case .star: return "Yellow · collectible stars"
+        case .speed: return "Orange · solid speed pads; hold an arrow for a burst of speed"
+        case .lowGravity: return "Cyan · the player falls slowly inside the ink"
+        case .checkpoint: return "Pink · touching it saves your retry position"
         default: return ""
         }
     }
