@@ -1,8 +1,10 @@
+> **Paperbound 1.1:** original-photo stages with hidden ink contours, white physics-cutout holes, instant touch controls, facing flips, and media-channel impact sounds. [Update guide](Paperbound/README.md). Drawings first imported in 1.0 need one new scan because the old version did not retain their source photos.
+
 # Paperbound
 
 The new native drawing-to-platformer game lives in [Paperbound](Paperbound/README.md). It includes an in-app camera and photo importer, a six-color level editor, the supplied character art, physics boxes, and ragdoll impact sounds.
 
-[Successful IPA build and iPhone simulator checks](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50584808009) · [Paperbound build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml)
+[Successful IPA build and iPhone simulator checks](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50586982675) · [Paperbound build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml)
 
 Download the Paperbound IPA artifact from a successful run and install it with Sideloadly using a free Apple account. Start and finish are editor markers. The original clicker project is retained below.
 
