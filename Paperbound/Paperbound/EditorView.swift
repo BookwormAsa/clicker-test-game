@@ -85,7 +85,6 @@ struct EditorView: View {
                                                 change(c)
                                             }.onEnded { _ in finishStroke() })
                                 }
-                                .accessibilityIdentifier("tool.\(item.rawValue)")
                             }
                             .clipShape(RoundedRectangle(cornerRadius:8))
                             .shadow(color:.black.opacity(0.08),radius:12,y:4)
@@ -101,6 +100,7 @@ struct EditorView: View {
                                         .foregroundStyle(tool == item ? .white : Color.ink)
                                         .background(tool == item ? Color.ink : Color.ink.opacity(0.05),in:Capsule())
                                 }
+                                .accessibilityIdentifier("tool.\(item.rawValue)")
                             }
                         }
                     }
