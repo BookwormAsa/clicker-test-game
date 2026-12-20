@@ -218,9 +218,11 @@ enum ColorClassifier {
         // Learned black and learned ink are evaluated using actual color signal,
         // before default hue bands. Neutral shadows must never be forced into
         // orange merely because orange happens to be the nearest hue.
+        var blackScore: Double?
         if let black = matches[Tile.solid.rawValue] {
             let s = lab(r:black.r,g:black.g,b:black.b)
-            if p.l <= min(82,s.l+16) && hypot(p.a-s.a,p.b-s.b) < max(12,s.chroma*0.6) { return .solid }
+            let distance = hypot(p.a-s.a,p.b-s.b)
+            if p.l <= min(82,s.l+16) && distance < max(12,s.chroma*0.6) { blackScore = distance*0.15+abs(p.l-s.l)*0.08 }
         }
         var learned: (tile:Tile,score:Double)?
         for (key,sample) in matches where key >= 2 {
@@ -231,6 +233,10 @@ enum ColorClassifier {
                 let score = angle+colorDistance*0.15+abs(p.l-s.l)*0.08
                 if learned == nil || score < learned!.score { learned = (tile,score) }
             }
+        }
+        if let blackScore {
+            if let learned, learned.score < blackScore*0.5 { return learned.tile }
+            return .solid
         }
         if let learned { return learned.tile }
 

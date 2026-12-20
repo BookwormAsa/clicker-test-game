@@ -29,6 +29,10 @@ import Foundation
             precondition(ColorClassifier.classify(r:ink.r,g:ink.g,b:ink.b,tolerance:sensitivity) == .solid,"Warm/washed-out black must never become orange")
         } }
         precondition(ColorClassifier.classify(r:0.8,g:0.7,b:0.6,tolerance:1) == .empty,"Weak paper-like color must not be forced into orange")
+        let grayInk = MarkerColor(r:0.60,g:0.60,b:0.60)
+        let faintGreen = MarkerColor(r:0.52,g:0.58,b:0.54), faintPurple = MarkerColor(r:0.58,g:0.55,b:0.62)
+        precondition(ColorClassifier.classify(r:faintGreen.r,g:faintGreen.g,b:faintGreen.b,tolerance:0.5,matches:[1:grayInk,5:faintGreen]) == .ice,"Sampling black must not swallow an explicitly sampled faint green")
+        precondition(ColorClassifier.classify(r:faintPurple.r,g:faintPurple.g,b:faintPurple.b,tolerance:0.5,matches:[1:grayInk,3:faintPurple]) == .crate,"Sampling black must not swallow an explicitly sampled faint purple")
         var mask = [UInt8](repeating:0,count:100)
         for y in 2..<8 { for x in 2..<4 { mask[y*10+x] = 1 } }
         for y in 6..<8 { for x in 4..<8 { mask[y*10+x] = 1 } }
