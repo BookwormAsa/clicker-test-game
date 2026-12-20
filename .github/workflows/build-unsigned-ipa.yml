@@ -1,0 +1,45 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'PocketClicker/**'
+      - 'PocketClicker.xcodeproj/**'
+      - 'Tests/**'
+      - 'scripts/**'
+      - '.github/workflows/build-unsigned-ipa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Public repositories use free standard runners. Never consume private compute.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test, compile for a physical device, and package unsigned IPA
+        run: bash scripts/build-ipa.sh
+      - name: Upload Sideloadly package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketClicker-unsigned-${{ github.run_number }}
+          path: |
+            dist/PocketClicker-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Installation instructions
+        run: |
+          echo '### Pocket Clicker is ready' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Download the artifact below and extract the ZIP. Load PocketClicker-unsigned.ipa into Sideloadly on Windows. Sideloadly signs it with your free Apple account. See README.md for device approval steps.' >> "$GITHUB_STEP_SUMMARY"
