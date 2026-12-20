@@ -1,3 +1,13 @@
+# Paperbound
+
+The new native drawing-to-platformer game lives in [Paperbound](Paperbound/README.md). It includes an in-app camera and photo importer, a six-color level editor, the supplied character art, physics boxes, and ragdoll impact sounds.
+
+[Successful IPA build and iPhone simulator checks](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50584808009) · [Paperbound build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml)
+
+Download the Paperbound IPA artifact from a successful run and install it with Sideloadly using a free Apple account. Start and finish are editor markers. The original clicker project is retained below.
+
+---
+
 # Pocket Clicker
 
 A small native SwiftUI clicker for iPhone and iPad running iOS 16 or later. Tap to earn coins, buy upgrades with those coins, and keep playing from your saved progress. There are no purchases, ads, accounts, network calls, or third-party dependencies in the app. Resetting progress requires confirmation.
