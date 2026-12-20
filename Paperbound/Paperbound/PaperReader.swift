@@ -61,13 +61,19 @@ enum DrawingReader {
         // Neutralize lighting casts for recognition only. The displayed photo
         // continues to use its untouched source pixels.
         var paperPixels: [MarkerColor] = []
+        var borderPixels: [MarkerColor] = []
         for i in stride(from:0,to:w*h,by:8) {
             let c = MarkerColor(r:Double(pixels[i*4])/255,g:Double(pixels[i*4+1])/255,b:Double(pixels[i*4+2])/255)
             let hsv = ColorClassifier.hsv(r:c.r,g:c.g,b:c.b)
-            if hsv.v > 0.3 && hsv.s < 0.35 { paperPixels.append(c) }
+            if hsv.v > 0.3 && hsv.s < 0.35 {
+                paperPixels.append(c)
+                let x = i%w, y = i/w
+                if x < max(1,w/16) || x >= w-max(1,w/16) || y < max(1,h/16) || y >= h-max(1,h/16) { borderPixels.append(c) }
+            }
         }
-        paperPixels.sort { max($0.r,$0.g,$0.b) > max($1.r,$1.g,$1.b) }
-        let bright = Array(paperPixels.prefix(max(1,paperPixels.count/6)))
+        var referencePixels = borderPixels.count >= 8 ? borderPixels : paperPixels
+        referencePixels.sort { max($0.r,$0.g,$0.b) > max($1.r,$1.g,$1.b) }
+        let bright = Array(referencePixels.prefix(max(1,referencePixels.count/6)))
         let reference: MarkerColor
         if let chosen = matches[Tile.empty.rawValue] { reference = chosen }
         else if !bright.isEmpty {
@@ -75,7 +81,11 @@ enum DrawingReader {
             reference = MarkerColor(r:bright.reduce(0){$0+$1.r}/count,g:bright.reduce(0){$0+$1.g}/count,b:bright.reduce(0){$0+$1.b}/count)
         } else { reference = MarkerColor(r:1,g:1,b:1) }
         let white = [reference.r,reference.g,reference.b].map { max(0.25,$0) }
-        func normalized(_ r:Double,_ g:Double,_ b:Double) -> MarkerColor { MarkerColor(r:min(1,r/white[0]),g:min(1,g/white[1]),b:min(1,b/white[2])) }
+        func normalized(_ r:Double,_ g:Double,_ b:Double) -> MarkerColor {
+            let r = r/white[0], g = g/white[1], b = b/white[2]
+            let scale = max(1,r,g,b)
+            return MarkerColor(r:r/scale,g:g/scale,b:b/scale)
+        }
         let samples = matches.filter { $0.key != Tile.empty.rawValue }.mapValues { normalized($0.r,$0.g,$0.b) }
         var mask = [UInt8](repeating:0,count:w*h)
         for i in 0..<w*h {

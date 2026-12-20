@@ -49,7 +49,21 @@ enum ImportChecks {
         precondition(warmPaper.mask[60*320+50] == 3 && warmPaper.mask[60*320+150] == 5,"Lighting correction must recognize purple and green under a warm cast")
         neutralInkRegression()
         thinInkRegression()
+        brightInkRegression()
         print("Native import checks passed: nine colors, faded ink, warm lighting, original photo, white cutout holes, character and audio")
+    }
+    private static func brightInkRegression() {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size:CGSize(width:320,height:180),format:format).image { ctx in
+            // The border is in shade while large pastel regions are more brightly lit.
+            UIColor(white:0.82,alpha:1).setFill(); ctx.fill(CGRect(x:0,y:0,width:320,height:180))
+            UIColor(red:0.90,green:0.85,blue:0.98,alpha:1).setFill(); ctx.fill(CGRect(x:30,y:30,width:120,height:120))
+            UIColor(red:0.85,green:0.98,blue:0.88,alpha:1).setFill(); ctx.fill(CGRect(x:170,y:30,width:120,height:120))
+        }
+        guard let cg = image.cgImage, let paper = DrawingReader.read(cg,columns:320,sensitivity:0.65)?.paper else { preconditionFailure("Bright-ink scan failed") }
+        precondition(paper.mask[90*320+90] == 3 && paper.mask[90*320+230] == 5,"Paper normalization must not clip bright pastel purple/green into white")
+        precondition(paper.mask[10*320+10] == 0,"Shaded unmarked paper must stay background")
+        print("Bright-ink regression passed: large pastel regions keep their color against shaded paper")
     }
     private static func thinInkRegression() {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
