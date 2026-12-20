@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Test model and build unsigned device IPA
         run: bash scripts/build-ipa.sh
+      - name: Test camera import logic, editor, movement, death and retry on iPhone simulator
+        run: bash scripts/test-simulator.sh
       - name: Upload Sideloadly IPA
         uses: actions/upload-artifact@v4
         with:
@@ -33,4 +35,12 @@ jobs:
             Paperbound/dist/Paperbound-unsigned.ipa
             Paperbound/dist/SHA256SUMS.txt
           if-no-files-found: error
+          retention-days: 1
+      - name: Upload simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Paperbound-screenshots-${{ github.run_number }}
+          path: Paperbound/dist/screenshots
+          if-no-files-found: ignore
           retention-days: 1

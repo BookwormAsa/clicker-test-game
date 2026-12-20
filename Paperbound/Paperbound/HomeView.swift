@@ -36,10 +36,11 @@ struct HomeView: View {
                             Spacer(); Image(systemName:"arrow.up.right")
                         }.padding(22).foregroundStyle(.white).background(Color.accent,in:RoundedRectangle(cornerRadius:24))
                     }
+                    .accessibilityIdentifier("scanDrawing")
                     HStack {
                         Text("Your worlds").font(.title2.bold())
                         Spacer()
-                        Button { editing = .blank() } label: { Label("New",systemImage:"plus").font(.subheadline.bold()) }
+                        Button { editing = .blank() } label: { Label("New",systemImage:"plus").font(.subheadline.bold()) }.accessibilityIdentifier("newWorld")
                     }
                     ForEach(library.levels) { level in
                         VStack(alignment:.leading,spacing:14) {
@@ -52,15 +53,17 @@ struct HomeView: View {
                                 }
                                 Spacer()
                                 Menu {
-                                    Button("Duplicate",systemImage:"square.on.square") { library.duplicate(level) }
-                                    Button("Delete",systemImage:"trash",role:.destructive) { deleting = level }
+                                    Button { library.duplicate(level) } label: { Label("Duplicate",systemImage:"square.on.square") }
+                                    Button(role:.destructive) { deleting = level } label: { Label("Delete",systemImage:"trash") }
                                 } label: { Image(systemName:"ellipsis").frame(width:40,height:40) }
                             }
                             HStack {
                                 Button { editing = level } label: { Label("Edit world",systemImage:"slider.horizontal.3").frame(maxWidth:.infinity).padding(12) }
                                     .background(Color.ink.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+                                    .accessibilityIdentifier("editWorld")
                                 Button { playing = level } label: { Label("Play",systemImage:"play.fill").frame(maxWidth:.infinity).padding(12) }
                                     .foregroundStyle(.white).background(Color.ink,in:RoundedRectangle(cornerRadius:12))
+                                    .accessibilityIdentifier("playWorld")
                             }.font(.subheadline.bold())
                         }.padding(16).background(.white,in:RoundedRectangle(cornerRadius:26))
                     }

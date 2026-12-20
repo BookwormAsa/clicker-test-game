@@ -85,6 +85,7 @@ struct EditorView: View {
                                                 change(c)
                                             }.onEnded { _ in finishStroke() })
                                 }
+                                .accessibilityIdentifier("tool.\(item.rawValue)")
                             }
                             .clipShape(RoundedRectangle(cornerRadius:8))
                             .shadow(color:.black.opacity(0.08),radius:12,y:4)
@@ -123,15 +124,15 @@ struct EditorView: View {
             }.foregroundStyle(Color.ink).background(Color.paper)
                 .navigationTitle(level.name).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement:.navigationBarLeading) { Button("Done") { finishStroke(); library.save(level); dismiss() } }
+                    ToolbarItem(placement:.navigationBarLeading) { Button("Done") { finishStroke(); library.save(level); dismiss() }.accessibilityIdentifier("editor.done") }
                     ToolbarItemGroup(placement:.navigationBarTrailing) {
                         Menu {
-                            Button("Scan drawing",systemImage:"camera") { scan = true }
-                            Button("Export level",systemImage:"square.and.arrow.up") { exporter = true }
-                            Button("Import level JSON",systemImage:"square.and.arrow.down") { importer = true }
-                            Button("Color guide",systemImage:"questionmark.circle") { showGuide = true }
+                            Button { scan = true } label: { Label("Scan drawing",systemImage:"camera") }
+                            Button { exporter = true } label: { Label("Export level",systemImage:"square.and.arrow.up") }
+                            Button { importer = true } label: { Label("Import level JSON",systemImage:"square.and.arrow.down") }
+                            Button { showGuide = true } label: { Label("Color guide",systemImage:"questionmark.circle") }
                         } label: { Image(systemName:"ellipsis.circle") }
-                        Button { finishStroke(); library.save(level); play = true } label: { Label("Test",systemImage:"play.fill").font(.subheadline.bold()) }
+                        Button { finishStroke(); library.save(level); play = true } label: { Label("Test",systemImage:"play.fill").font(.subheadline.bold()) }.accessibilityIdentifier("editor.test")
                     }
                 }
         }

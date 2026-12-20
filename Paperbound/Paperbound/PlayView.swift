@@ -34,7 +34,7 @@ struct PlayView: View {
                 SpriteView(scene:run.scene,options:[.ignoresSiblingOrder]).ignoresSafeArea()
                 VStack {
                     HStack(spacing:12) {
-                        Button { pause(true) } label: { Image(systemName:"pause.fill").frame(width:44,height:44).background(.white.opacity(0.92),in:Circle()) }
+                        Button { pause(true) } label: { Image(systemName:"pause.fill").frame(width:44,height:44).background(.white.opacity(0.92),in:Circle()) }.accessibilityIdentifier("run.pause")
                         VStack(alignment:.leading,spacing:2) {
                             Text(level.name).font(.caption.bold()).lineLimit(1)
                             Text("\(run.status.deaths) falls · \(run.status.elapsed)s").font(.caption2).foregroundStyle(.secondary)
