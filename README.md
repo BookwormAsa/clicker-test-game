@@ -1,10 +1,14 @@
-# Paperbound 1.2.1
+# Paperbound 1.3
 
-Native drawing-to-platformer game for iPhone and iPad. [Source and guide](Paperbound/README.md) · [Tested IPA build](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50593329063) · [Build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml).
+Native drawing-to-platformer game for iPhone and iPad. [Source and guide](Paperbound/README.md) · [Tested IPA build](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50650220630) · [Build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml).
 
-The detection patch protects warm black from orange guesses, retains thin colored strokes during resizing, preserves color ratios during paper normalization, and adds Paper/Black sampling plus a detected-color preview. Generated regression and simulator tests passed; the user's reported failed photo was unavailable, so that exact scan remains unverified. Existing photo levels can use Recheck drawing colors.
+Recheck drawing colors now opens the saved picture directly. The original photo and multiple ink samples are stored with each world; earlier photo worlds can reconstruct their picture from background and cutouts. Tap ink in the photo and assign any behavior, change a saved assignment, or add more samples for faded/shaded strokes. Color-only rechecks keep editor markers, paint and settings and can be undone. Scanner-to-editor presentation waits for actual sheet dismissal.
 
-Nine colors, original-photo stages, movable cutouts, pinch navigation, forgiving ground traversal, checkpoints, character art, and impact sounds are included. Install the unsigned IPA using Sideloadly and a free Apple account. The original clicker source is retained below.
+Detection builds a palette from the photograph's shades, with explicit sample overrides and neutral/white-paper protection. Generated detection cases and two iPhone simulator UI tests passed, including first Recheck and assignments after relaunch. The reported failed drawing was unavailable, so accuracy on that exact photo remains unverified.
+
+Source commit: `7f92c3412582d8c4164c92fe8bffd8dfadc211ad`. Unsigned IPA SHA-256: `460eb0c45bfd9b45f5d7fec42b86d530fca2fdb918df54cd9bdde15830cd4441`.
+
+Install over the existing app using Sideloadly and the same free Apple account to preserve worlds. The app processes photos on-device, uses no paid services, and is not published to the App Store. Nine colors, original-photo stages, movable cutouts, pinch navigation, forgiving ground traversal, checkpoints, character art and impact sounds remain included. The original clicker source is retained below.
 
 ---
 
