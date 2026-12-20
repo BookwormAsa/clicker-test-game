@@ -263,7 +263,7 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             body.contactTestBitMask = Body.surfaces | Body.hazard; body.friction = 0.38; body.restitution = 0.42
             body.linearDamping = 0.12; body.angularDamping = 0.2; body.usesPreciseCollisionDetection = true
             part.physicsBody = body; root.addChild(part); ragParts.append(part)
-            body.velocity = CGVector(dx:velocity.dx + (velocity.dx < 0 ? 1 : -1)*110,dy:max(220,abs(velocity.dy)*0.3))
+            body.velocity = CGVector(dx:velocity.dx + (velocity.dx < 0 ? 1 : -1)*150,dy:max(400,abs(velocity.dy)*0.3))
             body.angularVelocity = CGFloat.random(in:-12...12)
         }
         for i in 0..<2 {
@@ -284,13 +284,16 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
     }
     private func updateCamera(snap:Bool) {
         let target = dead ? ragParts.first?.position ?? actor.position : actor.position
-        // Fixed world scale: zoom out on portrait phones so jumps are still readable.
-        let scale:CGFloat = size.width < size.height ? 1.6 : 1.05
+        let scale:CGFloat = size.width < size.height ? 0.95 : 1.05
         follow.setScale(scale)
         let halfW = size.width*scale/2, halfH = size.height*scale/2
         let look = dead ? 0 : (actor.physicsBody?.velocity.dx ?? 0)*0.4
         let x = worldWidth < 2*halfW ? worldWidth/2 : max(halfW,min(worldWidth-halfW,target.x+look))
-        let y = worldHeight < 2*halfH ? worldHeight/2 : max(halfH,min(worldHeight-halfH,target.y+50))
+        // Leave room below the player for touch controls instead of pinning the
+        // world's bottom edge to the screen and hiding the character behind them.
+        let lower = min(worldHeight/2,halfH*0.25)
+        let upper = max(lower,worldHeight-halfH*0.25)
+        let y = max(lower,min(upper,target.y+size.height*scale*0.12))
         if snap { follow.position = CGPoint(x:x,y:y) }
         else {
             follow.position.x += (x-follow.position.x)*CGFloat(1-exp(-8*frameDelta))

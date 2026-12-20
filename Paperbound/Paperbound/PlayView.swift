@@ -1,5 +1,6 @@
 import SwiftUI
 import SpriteKit
+import Combine
 
 final class RunStatus: ObservableObject {
     @Published var dead = false
@@ -13,9 +14,11 @@ final class RunStatus: ObservableObject {
 final class RunSession: ObservableObject {
     let scene: PlatformScene
     let status: RunStatus
+    private var statusSubscription: AnyCancellable?
     init(level:Level) {
         let status = RunStatus(); self.status = status
         scene = PlatformScene(level:level,status:status)
+        statusSubscription = status.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 }
 
