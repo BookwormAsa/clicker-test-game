@@ -50,7 +50,28 @@ enum ImportChecks {
         neutralInkRegression()
         thinInkRegression()
         brightInkRegression()
+        assignedInkRegression()
         print("Native import checks passed: nine colors, faded ink, warm lighting, original photo, white cutout holes, character and audio")
+    }
+    private static func assignedInkRegression() {
+        let image = PaperFixture.image
+        let purple = MarkerColor(r:0.5,g:0,b:0.5)
+        // A purple marker can deliberately mean bounce instead of a crate.
+        let samples = [InkSample(color:purple,kind:4),InkSample(color:MarkerColor(r:0.7,g:0.6,b:0.8),kind:4)]
+        guard let cg = image.cgImage, let level = DrawingReader.read(cg,columns:768,sensitivity:0.65,inkSamples:samples), let paper = level.paper else { preconditionFailure("Assigned ink import failed") }
+        precondition(paper.mask[145*768+407] == 4,"Explicit ink assignment must override automatic purple classification")
+        precondition(!paper.objects.contains { $0.kind == 3 },"Reassigned purple must not leave an invisible crate behind")
+        precondition(paper.mask[400*768+400] == 1,"Learning purple must not swallow black ground")
+        guard let decoded = try? JSONDecoder().decode(Level.self,from:JSONEncoder().encode(level)), let saved = decoded.paper,
+              let restored = PaperImages.restored(saved)?.cgImage else { preconditionFailure("Saved source photo round trip failed") }
+        precondition(saved.inkSamples == samples && saved.scanSensitivity == 0.65 && saved.sourcePNG != nil)
+        precondition(DrawingReader.rgba(restored) == DrawingReader.rgba(cg),"Recheck must recover the same original pixels after saving")
+        // Older worlds have no stored source. Rebuild the original from cutouts.
+        guard var legacy = DrawingReader.read(cg,columns:768,sensitivity:0.65)?.paper else { preconditionFailure("Legacy test failed") }
+        legacy.sourcePNG = nil; legacy.inkSamples = nil; legacy.scanSensitivity = nil
+        guard let oldPhoto = PaperImages.restored(legacy)?.cgImage else { preconditionFailure("Legacy photo restoration failed") }
+        precondition(DrawingReader.rgba(oldPhoto) == DrawingReader.rgba(cg),"Recheck must also work on previously saved paper worlds")
+        print("Assigned ink regression passed: arbitrary roles, source pixels, persisted multiple samples, legacy photo restoration")
     }
     private static func brightInkRegression() {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1

@@ -88,10 +88,16 @@ struct PaperDrawing: Codable, Equatable {
     var mask: Data
     var shapes: [PaperShape]
     var objects: [PaperObject]
+    // Optional so worlds saved before 1.3 continue to decode.
+    var sourcePNG: Data?
+    var inkSamples: [InkSample]?
+    var scanSensitivity: Double?
     var isValid: Bool {
         (1...12288).contains(imageWidth) && (1...12288).contains(imageHeight) &&
         (1...2048).contains(maskWidth) && (1...2048).contains(maskHeight) && mask.count == maskWidth*maskHeight &&
-        backgroundPNG.count <= 64_000_000 && objects.count <= 1024 && shapes.count <= 4096 &&
+        backgroundPNG.count <= 64_000_000 && (sourcePNG?.count ?? 0) <= 64_000_000 && objects.count <= 1024 && shapes.count <= 4096 &&
+        (inkSamples?.count ?? 0) <= 100 && (inkSamples?.allSatisfy { (0...9).contains($0.kind) && [$0.color.r,$0.color.g,$0.color.b].allSatisfy { $0.isFinite && (0...1).contains($0) } } ?? true) &&
+        (scanSensitivity.map { $0.isFinite && (0...1).contains($0) } ?? true) &&
         shapes.allSatisfy { [1,2,4,5,7,8,9].contains($0.kind) && $0.points.count >= 3 && $0.points.count <= 20000 && $0.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y) } } &&
         objects.allSatisfy { [3,6].contains($0.kind) && $0.imagePNG.count <= 16_000_000 && $0.bounds.x.isFinite && $0.bounds.y.isFinite && $0.bounds.width.isFinite && $0.bounds.height.isFinite && $0.bounds.width > 0 && $0.bounds.height > 0 && $0.bounds.x >= 0 && $0.bounds.y >= 0 && $0.bounds.x+$0.bounds.width <= 1.001 && $0.bounds.y+$0.bounds.height <= 1.001 }
     }
@@ -189,6 +195,47 @@ struct Level: Codable, Identifiable, Equatable {
 
 struct MarkerColor: Codable, Equatable {
     var r: Double; var g: Double; var b: Double
+}
+
+struct InkSample: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var color: MarkerColor
+    var kind: Int
+}
+
+// Match a marker's absorption direction as well as its actual Lab color.
+// Mixing ink with white paper changes its strength much more than its direction.
+// Several independent samples can describe the same marker under uneven light.
+enum InkMatcher {
+    static func distance(_ color:MarkerColor,_ sample:MarkerColor) -> Double {
+        let p = ColorClassifier.lab(r:color.r,g:color.g,b:color.b)
+        let s = ColorClassifier.lab(r:sample.r,g:sample.g,b:sample.b)
+        let chroma = hypot(p.a-s.a,p.b-s.b)
+        return hypot(chroma,0.25*(p.l-s.l))
+    }
+    static func classify(_ color:MarkerColor,samples:[InkSample],tolerance:Double) -> Tile? {
+        let p = ColorClassifier.lab(r:color.r,g:color.g,b:color.b)
+        var winner: (kind:Int,score:Double)?
+        for sample in samples where (0...9).contains(sample.kind) {
+            let s = ColorClassifier.lab(r:sample.color.r,g:sample.color.g,b:sample.color.b)
+            let d = distance(color,sample.color)
+            var score = d
+            var accepted = d < 4+6*tolerance
+            if sample.kind == 0 { accepted = d < 3 && abs(p.l-s.l) < 10 }
+            if s.chroma < 4 && p.chroma > 6 { accepted = false }
+            if sample.kind != 0 && p.chroma > 4 && s.chroma > 4 {
+                let cosine = (p.a*s.a+p.b*s.b)/(p.chroma*s.chroma)
+                let ratio = p.chroma/s.chroma
+                // Paper/gray cannot become a sampled colored object.
+                if cosine > 0.97 && ratio > 0.20 && ratio < 3.5 && abs(p.l-s.l) < 45 {
+                    accepted = true
+                    score = min(score,8*(1-cosine)+abs(log(ratio))*2+abs(p.l-s.l)*0.03)
+                }
+            }
+            if accepted && (winner == nil || score < winner!.score) { winner = (sample.kind,score) }
+        }
+        return winner.flatMap { Tile(rawValue:$0.kind) }
+    }
 }
 
 enum ColorClassifier {

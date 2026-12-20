@@ -13,6 +13,7 @@ enum PaperImages {
         cache.setObject(image,forKey:key,cost:pixels.count); return image
     }
     static func restored(_ paper:PaperDrawing) -> UIImage? {
+        if let source = paper.sourcePNG, let original = UIImage(data:source) { return original }
         guard let background = image(paper.backgroundPNG,id:paper.id) else { return nil }
         let size = CGSize(width:paper.imageWidth,height:paper.imageHeight)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
@@ -54,7 +55,7 @@ enum DrawingReader {
         guard let provider = CGDataProvider(data:data as CFData), let cg = CGImage(width:width,height:height,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent) else { return nil }
         return UIImage(cgImage:cg).pngData()
     }
-    static func read(_ image:CGImage,columns detail:Int,sensitivity:Double,matches:[Int:MarkerColor] = [:]) -> Level? {
+    static func read(_ image:CGImage,columns detail:Int,sensitivity:Double,matches:[Int:MarkerColor] = [:],inkSamples:[InkSample] = []) -> Level? {
         let scale = min(1,Double(detail)/Double(max(image.width,image.height)))
         let w = max(8,Int((Double(image.width)*scale).rounded())), h = max(8,Int((Double(image.height)*scale).rounded()))
         guard let pixels = rgba(image,width:w,height:h), let full = rgba(image) else { return nil }
@@ -75,7 +76,10 @@ enum DrawingReader {
         referencePixels.sort { max($0.r,$0.g,$0.b) > max($1.r,$1.g,$1.b) }
         let bright = Array(referencePixels.prefix(max(1,referencePixels.count/6)))
         let reference: MarkerColor
-        if let chosen = matches[Tile.empty.rawValue] { reference = chosen }
+        if let chosen = inkSamples.last(where: { sample in
+            let p = ColorClassifier.lab(r:sample.color.r,g:sample.color.g,b:sample.color.b)
+            return sample.kind == 0 && p.l > 70 && p.chroma < 18
+        })?.color ?? matches[Tile.empty.rawValue] { reference = chosen }
         else if !bright.isEmpty {
             let count = Double(bright.count)
             reference = MarkerColor(r:bright.reduce(0){$0+$1.r}/count,g:bright.reduce(0){$0+$1.g}/count,b:bright.reduce(0){$0+$1.b}/count)
@@ -87,6 +91,39 @@ enum DrawingReader {
             return MarkerColor(r:r/scale,g:g/scale,b:b/scale)
         }
         let samples = matches.filter { $0.key != Tile.empty.rawValue }.mapValues { normalized($0.r,$0.g,$0.b) }
+        let learned = inkSamples.map { InkSample(color:normalized($0.color.r,$0.color.g,$0.color.b),kind:$0.kind) }
+        // Discover the photo's actual ink shades, rather than assuming that its
+        // markers are the saturated colors of a screen. Histogram bins prevent
+        // large flat areas from overwhelming narrow marker lines.
+        var bins: [Int:MarkerColor] = [:]
+        for i in stride(from:0,to:w*h,by:max(1,w*h/40000)) {
+            let c = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)
+            let key = Int(c.r*15)*256+Int(c.g*15)*16+Int(c.b*15)
+            bins[key] = c
+        }
+        var palette: [InkSample] = []
+        for key in bins.keys.sorted() {
+            let c = bins[key]!
+            let kind = ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples)
+            guard kind != .empty && kind != .solid else { continue }
+            if palette.filter({ $0.kind == kind.rawValue }).count < 8 && !palette.contains(where: { $0.kind == kind.rawValue && InkMatcher.distance(c,$0.color) < 10 }) {
+                palette.append(InkSample(color:c,kind:kind.rawValue))
+            }
+        }
+        func classify(_ c:MarkerColor) -> Tile {
+            if let chosen = InkMatcher.classify(c,samples:learned,tolerance:sensitivity) { return chosen }
+            let automatic = ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples)
+            // Neutral confidence is checked before adaptive color matching.
+            // A warm shadow or faded black stroke cannot turn into orange.
+            if automatic == .solid { return .solid }
+            if automatic != .empty { return automatic }
+            let p = ColorClassifier.lab(r:c.r,g:c.g,b:c.b)
+            guard p.chroma > 6 else { return .empty }
+            if let nearby = palette.min(by: { InkMatcher.distance(c,$0.color) < InkMatcher.distance(c,$1.color) }), InkMatcher.distance(c,nearby.color) < 5 {
+                return Tile(rawValue:nearby.kind) ?? .empty
+            }
+            return .empty
+        }
         var mask = [UInt8](repeating:0,count:w*h)
         for i in 0..<w*h {
             let c = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)
@@ -103,11 +140,11 @@ enum DrawingReader {
                 if value < darkestValue { darkest = p; darkestValue = value }
                 if chroma > strongestChroma { strongest = p; strongestChroma = chroma }
             } }
-            let color = ColorClassifier.classify(r:strongest.r,g:strongest.g,b:strongest.b,tolerance:sensitivity,matches:samples)
+            let color = classify(strongest)
             if color != .empty && color != .solid { mask[i] = UInt8(color.rawValue) }
             else {
-                let dark = ColorClassifier.classify(r:darkest.r,g:darkest.g,b:darkest.b,tolerance:sensitivity,matches:samples)
-                mask[i] = UInt8(dark == .solid ? Tile.solid.rawValue : ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue)
+                let dark = classify(darkest)
+                mask[i] = UInt8(dark == .solid ? Tile.solid.rawValue : classify(c).rawValue)
             }
         }
         let originalMask = mask
@@ -161,7 +198,7 @@ enum DrawingReader {
                 guard belongs else { continue }
                 let c = normalized(Double(full[source])/255,Double(full[source+1])/255,Double(full[source+2])/255)
                 let hsv = ColorClassifier.hsv(r:c.r,g:c.g,b:c.b)
-                let kind = ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue
+                let kind = classify(c).rawValue
                 guard kind == region.kind || (kind == Tile.empty.rawValue && ColorClassifier.lab(r:c.r,g:c.g,b:c.b).chroma > 3.5 && ColorClassifier.hueDistance(hsv.h,region.hue) < 20) else { continue }
                 let dest = ((y-y0)*cw+x-x0)*4
                 for c in 0..<4 { cutout[dest+c] = full[source+c]; background[source+c] = 255 }
@@ -177,6 +214,9 @@ enum DrawingReader {
         level.rows = min(72,max(16,Int((64*Double(image.height)/Double(image.width)).rounded())))
         level.tiles = Array(repeating:0,count:level.columns*level.rows)
         level.paper = PaperDrawing(imageWidth:image.width,imageHeight:image.height,backgroundPNG:backgroundPNG,maskWidth:w,maskHeight:h,mask:Data(mask),shapes:shapes,objects:objects)
+        level.paper?.sourcePNG = png(full,width:image.width,height:image.height)
+        level.paper?.inkSamples = inkSamples
+        level.paper?.scanSensitivity = sensitivity
         level.spawn = Cell(x:4,y:max(2,level.rows-5)); level.goal = Cell(x:level.columns-5,y:max(2,level.rows-5))
         func standingCell(_ x:Int) -> Cell {
             let column = min(w-1,x*w/level.columns)

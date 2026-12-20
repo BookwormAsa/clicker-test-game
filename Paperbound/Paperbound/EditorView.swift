@@ -31,6 +31,8 @@ struct LevelDocument: FileDocument {
     }
 }
 
+private struct ScanRequest: Identifiable { var id = UUID(); var image: UIImage?; var samples: [InkSample] = []; var sensitivity = 0.65; var recheck = false }
+
 struct EditorView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
@@ -48,8 +50,7 @@ struct EditorView: View {
     @State private var brushSize = 1
     @State private var play = false
     @State private var settings = false
-    @State private var scan = false
-    @State private var scanSource: UIImage?
+    @State private var scanRequest: ScanRequest?
     @State private var showReplace = false
     @State private var pendingScan: Level?
     @State private var exporter = false
@@ -129,14 +130,17 @@ struct EditorView: View {
                     ToolbarItem(placement:.navigationBarLeading) { Button("Done") { finishStroke(); library.save(level); dismiss() }.accessibilityIdentifier("editor.done") }
                     ToolbarItemGroup(placement:.navigationBarTrailing) {
                         Menu {
-                            Button { scanSource = nil; scan = true } label: { Label("Scan drawing",systemImage:"camera") }
+                            Button { scanRequest = ScanRequest() } label: { Label("Scan drawing",systemImage:"camera") }
                             if let paper = level.paper {
-                                Button { scanSource = PaperImages.restored(paper); scan = true } label: { Label("Recheck drawing colors",systemImage:"eyedropper.halffull") }
+                                Button {
+                                    guard let image = PaperImages.restored(paper) else { issue = "The saved drawing could not be opened. Your level has not changed."; return }
+                                    scanRequest = ScanRequest(image:image,samples:paper.inkSamples ?? [],sensitivity:paper.scanSensitivity ?? 0.65,recheck:true)
+                                } label: { Label("Recheck drawing colors",systemImage:"eyedropper.halffull") }
                             }
                             Button { exporter = true } label: { Label("Export level",systemImage:"square.and.arrow.up") }
                             Button { importer = true } label: { Label("Import level JSON",systemImage:"square.and.arrow.down") }
                             Button { showGuide = true } label: { Label("Color guide",systemImage:"questionmark.circle") }
-                        } label: { Image(systemName:"ellipsis.circle") }
+                        } label: { Image(systemName:"ellipsis.circle") }.accessibilityIdentifier("editor.menu")
                         Button { finishStroke(); library.save(level); play = true } label: { Label("Test",systemImage:"play.fill").font(.subheadline.bold()) }.accessibilityIdentifier("editor.test")
                     }
                 }
@@ -144,7 +148,23 @@ struct EditorView: View {
         .fullScreenCover(isPresented:$play) { PlayView(level:level) }
         .sheet(isPresented:$settings) { settingsSheet }
         .sheet(isPresented:$showGuide) { DrawingGuide() }
-        .sheet(isPresented:$scan) { ScanView(sourceImage:scanSource) { scanned in pendingScan = scanned; scan = false; DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { showReplace = true } } }
+        .sheet(item:$scanRequest) { request in
+            ScanView(sourceImage:request.image,savedSamples:request.samples,savedSensitivity:request.sensitivity) { scanned in
+                if request.recheck && scanned.paper?.imageWidth == level.paper?.imageWidth && scanned.paper?.imageHeight == level.paper?.imageHeight {
+                    checkpoint()
+                    // Keep editor markers, paint, name and goals when only colors change.
+                    level.paper = scanned.paper
+                    for (index,kind) in level.paperEdits ?? [:] {
+                        level.set(Tile(rawValue:kind) ?? .empty,index%level.columns,index/level.columns)
+                    }
+                    library.save(level)
+                    scanRequest = nil
+                } else {
+                    pendingScan = scanned; scanRequest = nil
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { showReplace = true }
+                }
+            }
+        }
         .confirmationDialog("Replace this canvas with the scan? You can undo this.",isPresented:$showReplace,titleVisibility:.visible) {
             Button("Replace canvas") { if var scanned = pendingScan { checkpoint(); scanned.id = level.id; scanned.name = level.name; level = scanned; library.save(level) } }
         }

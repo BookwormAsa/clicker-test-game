@@ -1,6 +1,39 @@
 import XCTest
 
 final class PaperboundUITests: XCTestCase {
+    func testRecheckRetainsPhotoAndAssignments() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(); app.launchArguments = ["--ui-testing"]; app.launch()
+        XCTAssertTrue(app.buttons["scanDrawing"].waitForExistence(timeout:20))
+        app.buttons["scanDrawing"].tap()
+        app.buttons["scan.fixture"].tap()
+        let open = app.buttons["Open in editor"]
+        XCTAssertTrue(open.waitForExistence(timeout:30)); reveal(open,in:app); open.tap()
+        XCTAssertTrue(app.buttons["editor.menu"].waitForExistence(timeout:8))
+        app.buttons["editor.menu"].tap(); app.buttons["Recheck drawing colors"].tap()
+        XCTAssertTrue(app.staticTexts["Rechecking your saved photo"].waitForExistence(timeout:8),"First Recheck must receive its saved photo, never an empty import screen")
+        let photo = app.descendants(matching:.any)["scan.photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:8))
+        let frame = photo.frame
+        let fittedHeight = frame.width*432/768
+        let y = ((frame.height-fittedHeight)/2+fittedHeight*145/432)/frame.height
+        photo.coordinate(withNormalizedOffset:CGVector(dx:407.0/768,dy:y)).tap()
+        XCTAssertTrue(app.buttons["scan.role.4"].waitForExistence(timeout:5))
+        app.buttons["scan.role.4"].tap()
+        XCTAssertTrue(app.buttons["scan.assignment.4"].waitForExistence(timeout:8),"Tapping ink must let its behavior be reassigned")
+        snapshot("10-saved-photo-color-assignment")
+        reveal(open,in:app); XCTAssertTrue(open.isEnabled); open.tap()
+        XCTAssertTrue(app.buttons["editor.done"].waitForExistence(timeout:8)); app.buttons["editor.done"].tap()
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.buttons["editWorld"].firstMatch.waitForExistence(timeout:20)); app.buttons["editWorld"].firstMatch.tap()
+        app.buttons["editor.menu"].tap(); app.buttons["Recheck drawing colors"].tap()
+        XCTAssertTrue(app.staticTexts["Rechecking your saved photo"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["scan.assignment.4"].waitForExistence(timeout:8),"Source photo and ink assignments must survive saving and relaunch")
+        snapshot("11-recheck-after-relaunch")
+    }
+    private func reveal(_ element:XCUIElement,in app:XCUIApplication) {
+        for _ in 0..<8 { if element.isHittable { return }; app.swipeUp() }
+    }
     func testEditorAndPlatformer() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -48,7 +81,7 @@ final class PaperboundUITests: XCTestCase {
         app.buttons["scan.fixture"].tap()
         XCTAssertTrue(app.buttons["Open in editor"].waitForExistence(timeout:20))
         snapshot("06-original-paper-preview")
-        app.buttons["Open in editor"].tap()
+        reveal(app.buttons["Open in editor"],in:app); app.buttons["Open in editor"].tap()
         XCTAssertTrue(app.buttons["editor.test"].waitForExistence(timeout:8))
         snapshot("07-paper-editor")
         app.buttons["editor.test"].tap()
