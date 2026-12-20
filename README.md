@@ -1,14 +1,10 @@
-> **Paperbound 1.2:** default pinch zoom/pan, reversed facing, rounded feet and small-bump assistance, lighting correction and marker matching, plus orange speed pads, cyan low-gravity zones and pink checkpoints. [Guide](Paperbound/README.md) · [Tested build](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50591105131). Existing photo levels can use Recheck drawing colors.
+# Paperbound 1.2.1
 
-> **Paperbound 1.1:** original-photo stages with hidden ink contours, white physics-cutout holes, instant touch controls, facing flips, and media-channel impact sounds. [Update guide](Paperbound/README.md). Drawings first imported in 1.0 need one new scan because the old version did not retain their source photos.
+Native drawing-to-platformer game for iPhone and iPad. [Source and guide](Paperbound/README.md) · [Tested IPA build](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50593329063) · [Build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml).
 
-# Paperbound
+The detection patch protects warm black from orange guesses, retains thin colored strokes during resizing, preserves color ratios during paper normalization, and adds Paper/Black sampling plus a detected-color preview. Generated regression and simulator tests passed; the user's reported failed photo was unavailable, so that exact scan remains unverified. Existing photo levels can use Recheck drawing colors.
 
-The new native drawing-to-platformer game lives in [Paperbound](Paperbound/README.md). It includes an in-app camera and photo importer, a six-color level editor, the supplied character art, physics boxes, and ragdoll impact sounds.
-
-[Successful IPA build and iPhone simulator checks](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50591105131) · [Paperbound build workflow](https://github.com/BookwormAsa/clicker-test-game/actions/workflows/build-paperbound.yml)
-
-Download the Paperbound IPA artifact from a successful run and install it with Sideloadly using a free Apple account. Start and finish are editor markers. The original clicker project is retained below.
+Nine colors, original-photo stages, movable cutouts, pinch navigation, forgiving ground traversal, checkpoints, character art, and impact sounds are included. Install the unsigned IPA using Sideloadly and a free Apple account. The original clicker source is retained below.
 
 ---
 
