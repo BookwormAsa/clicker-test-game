@@ -29,7 +29,7 @@ test ! -e "$APP/embedded.mobileprovision"
 test ! -d "$APP/_CodeSignature"
 plutil -lint "$APP/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP/Info.plist")" = iPhoneOS
-lipo -verify_arch arm64 "$APP/PocketClicker"
+lipo "$APP/PocketClicker" -verify_arch arm64
 if codesign -dv "$APP" >build/signing-status.txt 2>&1; then
   echo "Expected an unsigned app, but a signature was found."
   exit 1
