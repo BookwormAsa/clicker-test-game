@@ -4,11 +4,15 @@ A small native SwiftUI clicker for iPhone and iPad running iOS 16 or later. Tap 
 
 ## Status
 
-The source and build workflow are prepared. A real IPA is produced only after the workflow successfully runs on GitHub's macOS runner. Windows cannot compile SwiftUI for iOS. Do not rename this source ZIP to `.ipa`.
+The app compiled successfully with Xcode 16.4 on GitHub's macOS runner. Game-state checks, device architecture checks, unsigned-status checks, and IPA ZIP validation passed in [build 2](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50576327417). Installation and launch still need verification on your device.
+
+Download the [IPA artifact](https://github.com/BookwormAsa/clicker-test-game/actions/runs/50576327417/artifacts/17345741715) before it expires, or use the saved IPA supplied with this project. The app source is in [BookwormAsa/clicker-test-game](https://github.com/BookwormAsa/clicker-test-game). Windows cannot compile SwiftUI for iOS. Do not rename the source ZIP to `.ipa`.
+
+Built IPA SHA-256: `088adf55637ac3e4ff88599312cc0bceebe422409e44fd917bfe046005132f47`.
 
 ## Build on GitHub for free
 
-1. Create an **empty public repository** in your own account at https://github.com/new, named `PocketClicker`. Do not initialize it with a README or license. Source uploaded here will be publicly visible. This is source hosting, not App Store publication.
+1. The project is already uploaded to the public repository linked above. For a fresh copy, create an **empty public repository** in your own account at https://github.com/new. Do not initialize it with a README or license. Source uploaded here will be publicly visible. This is source hosting, not App Store publication.
 2. Send the repository URL to the assistant to upload this prepared project, or push it yourself using the PowerShell commands below. You need Git for Windows; authenticate using Git's browser sign-in when prompted. No token or Apple password belongs in the project.
 
    ```powershell
