@@ -25,6 +25,7 @@ struct ScanView: View {
     @State private var generation = 0
     @State private var sampling: Tile?
     @State private var markerMatches: [Int:MarkerColor] = [:]
+    @State private var detectedColors = false
 
     var body: some View {
         NavigationStack {
@@ -67,12 +68,12 @@ struct ScanView: View {
                             }
                         }.padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
                         VStack(alignment:.leading,spacing:10) {
-                            Text(sampling.map { "Tap your \($0.colorName.lowercased()) ink in the photo above." } ?? "Match your own markers (optional)").font(.caption.bold())
+                            Text(sampling.map { $0 == .empty ? "Tap clean, unmarked paper in the photo above." : "Tap your \($0.colorName.lowercased()) ink in the photo above." } ?? "Match paper and ink (optional)").font(.caption.bold())
                             ScrollView(.horizontal,showsIndicators:false) {
                                 HStack(spacing:8) {
-                                    ForEach(Tile.allCases.filter { $0 != .empty && $0 != .solid }) { tile in
+                                    ForEach(Tile.allCases) { tile in
                                         Button { sampling = tile } label: {
-                                            Label(tile.colorName,systemImage:markerMatches[tile.rawValue] == nil ? "eyedropper" : "checkmark")
+                                            Label(tile == .empty ? "Paper" : tile.colorName,systemImage:markerMatches[tile.rawValue] == nil ? "eyedropper" : "checkmark")
                                                 .font(.caption.bold()).padding(10).background(tile.color.opacity(0.15),in:Capsule())
                                                 .overlay(Capsule().stroke(sampling == tile ? tile.color : .clear,lineWidth:2))
                                         }
@@ -88,7 +89,13 @@ struct ScanView: View {
                     if let preview {
                         HStack { Text("Your paper stage").font(.headline); Spacer(); Toggle("Outlines",isOn:$overlay).font(.caption).fixedSize() }
                         LevelCanvas(level:preview,showGrid:overlay,showMarkers:false)
+                            .overlay {
+                                if detectedColors, let paper = preview.paper, let mask = PaperImages.detected(paper) {
+                                    Image(uiImage:mask).resizable().opacity(0.65)
+                                }
+                            }
                             .aspectRatio(preview.aspect,contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
+                        Toggle("Show detected colors",isOn:$detectedColors).font(.caption)
                         Text("Artwork preserved. Purple cutouts become movable objects; white paper is left behind them. Place your start and finish next.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button { onImport(preview) } label: { Label("Open in editor",systemImage:"arrow.right").font(.headline).frame(maxWidth:.infinity).padding(14) }.buttonStyle(.borderedProminent).disabled(busy)
@@ -160,7 +167,13 @@ struct ScanView: View {
         let count = pixels.count/4
         let rgb = (0..<3).map { c in (0..<count).reduce(0.0) { $0+Double(pixels[$1*4+c])/255 }/Double(count) }
         let color = MarkerColor(r:rgb[0],g:rgb[1],b:rgb[2])
-        guard ColorClassifier.hsv(r:color.r,g:color.g,b:color.b).s > 0.025 else { issue = "Tap a colored ink mark rather than the paper."; return }
+        if tile == .empty {
+            guard max(color.r,color.g,color.b) > 0.25 else { issue = "Tap unmarked paper rather than dark ink."; return }
+        } else if tile == .solid {
+            guard max(color.r,color.g,color.b) < 0.85 else { issue = "That looks like paper. Tap the middle of a black stroke."; return }
+        } else {
+            guard ColorClassifier.lab(r:color.r,g:color.g,b:color.b).chroma > 3 else { issue = "Tap the colored ink rather than the paper or a neutral mark."; return }
+        }
         markerMatches[tile.rawValue] = color; sampling = nil; detect()
     }
     private func straighten() {

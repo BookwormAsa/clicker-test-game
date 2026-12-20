@@ -47,7 +47,44 @@ enum ImportChecks {
         }
         guard let warmCG = warm.cgImage, let warmPaper = DrawingReader.read(warmCG,columns:320,sensitivity:0.65)?.paper else { preconditionFailure("Warm-light scan failed") }
         precondition(warmPaper.mask[60*320+50] == 3 && warmPaper.mask[60*320+150] == 5,"Lighting correction must recognize purple and green under a warm cast")
+        neutralInkRegression()
         print("Native import checks passed: nine colors, faded ink, warm lighting, original photo, white cutout holes, character and audio")
+    }
+    private static func neutralInkRegression() {
+        let w = 480, h = 300
+        let swatches: [(x:Int,y:Int,width:Int,height:Int,color:MarkerColor,kind:Int)] = [
+            (20,25,110,45,MarkerColor(r:0.20,g:0.16,b:0.13),1),
+            (175,25,110,45,MarkerColor(r:0.38,g:0.34,b:0.30),1),
+            (335,25,110,45,MarkerColor(r:0.50,g:0.40,b:0.30),1),
+            (20,110,110,45,MarkerColor(r:0.36,g:0.51,b:0.40),5),
+            (175,110,110,45,MarkerColor(r:0.55,g:0.39,b:0.68),3),
+            (335,110,110,45,MarkerColor(r:0.95,g:0.50,b:0.08),7),
+            (20,195,110,45,MarkerColor(r:0.82,g:0.90,b:0.84),5),
+            (175,195,110,45,MarkerColor(r:0.70,g:0.65,b:0.78),3)
+        ]
+        var bytes = [UInt8](repeating:255,count:w*h*4)
+        for y in 0..<h { for x in 0..<w {
+            let swatch = swatches.first { x >= $0.x && x < $0.x+$0.width && y >= $0.y && y < $0.y+$0.height }
+            let c = swatch?.color ?? MarkerColor(r:1,g:1,b:1)
+            let shade = 0.86+0.14*Double(x)/Double(w)
+            let noise = Double((x*13+y*17)%7-3)*0.001
+            let rgb = [c.r*0.92*shade+noise,c.g*0.88*shade+noise,c.b*0.82*shade+noise]
+            for channel in 0..<3 { bytes[(y*w+x)*4+channel] = UInt8(max(0,min(255,Int((rgb[channel]*255).rounded())))) }
+        } }
+        guard let data = DrawingReader.png(bytes,width:w,height:h), let cg = UIImage(data:data)?.cgImage,
+              let paper = DrawingReader.read(cg,columns:w,sensitivity:0.65)?.paper else { preconditionFailure("Neutral ink regression scan failed") }
+        var falseOrange = 0
+        for swatch in swatches {
+            var correct = 0, count = 0
+            for y in swatch.y+4..<swatch.y+swatch.height-4 { for x in swatch.x+4..<swatch.x+swatch.width-4 {
+                let found = paper.mask[y*w+x]; count += 1
+                if found == UInt8(swatch.kind) { correct += 1 }
+                if swatch.kind == 1 && found == 7 { falseOrange += 1 }
+            } }
+            precondition(Double(correct)/Double(count) > 0.97,"Realistic warm/noisy swatch misclassified: expected \(swatch.kind), got \(correct)/\(count)")
+        }
+        precondition(falseOrange == 0,"Warm black strokes must never become orange")
+        print("Neutral ink regression passed: zero orange errors on warm black; green/purple retained under noise and shading")
     }
 }
 

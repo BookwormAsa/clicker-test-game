@@ -1,6 +1,17 @@
 import UIKit
 
 enum PaperImages {
+    static func detected(_ paper:PaperDrawing) -> UIImage? {
+        let key = (paper.id.uuidString+"-detected") as NSString
+        if let cached = cache.object(forKey:key) { return cached }
+        var pixels = [UInt8](repeating:0,count:paper.mask.count*4)
+        for i in 0..<paper.mask.count {
+            guard let tile = Tile(rawValue:Int(paper.mask[i])), tile != .empty else { continue }
+            let h = tile.hex; pixels[i*4] = UInt8((h>>16)&255); pixels[i*4+1] = UInt8((h>>8)&255); pixels[i*4+2] = UInt8(h&255); pixels[i*4+3] = 255
+        }
+        guard let png = DrawingReader.png(pixels,width:paper.maskWidth,height:paper.maskHeight), let image = UIImage(data:png) else { return nil }
+        cache.setObject(image,forKey:key,cost:pixels.count); return image
+    }
     static func restored(_ paper:PaperDrawing) -> UIImage? {
         guard let background = image(paper.backgroundPNG,id:paper.id) else { return nil }
         let size = CGSize(width:paper.imageWidth,height:paper.imageHeight)
@@ -49,11 +60,23 @@ enum DrawingReader {
         guard let pixels = rgba(image,width:w,height:h), let full = rgba(image) else { return nil }
         // Neutralize lighting casts for recognition only. The displayed photo
         // continues to use its untouched source pixels.
-        var channels = [[Double](),[Double](),[Double]()]
-        for i in stride(from:0,to:w*h,by:8) { for c in 0..<3 { channels[c].append(Double(pixels[i*4+c])/255) } }
-        let white = channels.map { values -> Double in let sorted = values.sorted(); return max(0.65,sorted[min(sorted.count-1,Int(Double(sorted.count)*0.95))]) }
+        var paperPixels: [MarkerColor] = []
+        for i in stride(from:0,to:w*h,by:8) {
+            let c = MarkerColor(r:Double(pixels[i*4])/255,g:Double(pixels[i*4+1])/255,b:Double(pixels[i*4+2])/255)
+            let hsv = ColorClassifier.hsv(r:c.r,g:c.g,b:c.b)
+            if hsv.v > 0.3 && hsv.s < 0.35 { paperPixels.append(c) }
+        }
+        paperPixels.sort { max($0.r,$0.g,$0.b) > max($1.r,$1.g,$1.b) }
+        let bright = Array(paperPixels.prefix(max(1,paperPixels.count/6)))
+        let reference: MarkerColor
+        if let chosen = matches[Tile.empty.rawValue] { reference = chosen }
+        else if !bright.isEmpty {
+            let count = Double(bright.count)
+            reference = MarkerColor(r:bright.reduce(0){$0+$1.r}/count,g:bright.reduce(0){$0+$1.g}/count,b:bright.reduce(0){$0+$1.b}/count)
+        } else { reference = MarkerColor(r:1,g:1,b:1) }
+        let white = [reference.r,reference.g,reference.b].map { max(0.25,$0) }
         func normalized(_ r:Double,_ g:Double,_ b:Double) -> MarkerColor { MarkerColor(r:min(1,r/white[0]),g:min(1,g/white[1]),b:min(1,b/white[2])) }
-        let samples = matches.mapValues { normalized($0.r,$0.g,$0.b) }
+        let samples = matches.filter { $0.key != Tile.empty.rawValue }.mapValues { normalized($0.r,$0.g,$0.b) }
         var mask = [UInt8](repeating:0,count:w*h)
         for i in 0..<w*h {
             let c = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)

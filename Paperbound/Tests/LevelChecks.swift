@@ -24,6 +24,11 @@ import Foundation
         precondition(ColorClassifier.classify(r:customPurple.r,g:customPurple.g,b:customPurple.b,tolerance:0.5,matches:[3:customPurple]) == .crate)
         let customGreen = MarkerColor(r:0.2,g:0.7,b:0.62)
         precondition(ColorClassifier.classify(r:customGreen.r,g:customGreen.g,b:customGreen.b,tolerance:0.5,matches:[5:customGreen]) == .ice)
+        let warmBlacks = [MarkerColor(r:0.20,g:0.16,b:0.13),MarkerColor(r:0.38,g:0.34,b:0.30),MarkerColor(r:0.32,g:0.24,b:0.18),MarkerColor(r:0.50,g:0.40,b:0.30)]
+        for sensitivity in [0.0,0.5,1.0] { for ink in warmBlacks {
+            precondition(ColorClassifier.classify(r:ink.r,g:ink.g,b:ink.b,tolerance:sensitivity) == .solid,"Warm/washed-out black must never become orange")
+        } }
+        precondition(ColorClassifier.classify(r:0.8,g:0.7,b:0.6,tolerance:1) == .empty,"Weak paper-like color must not be forced into orange")
         var mask = [UInt8](repeating:0,count:100)
         for y in 2..<8 { for x in 2..<4 { mask[y*10+x] = 1 } }
         for y in 6..<8 { for x in 4..<8 { mask[y*10+x] = 1 } }

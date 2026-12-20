@@ -1,4 +1,4 @@
-# Paperbound 1.2
+# Paperbound 1.2.1
 
 A native SwiftUI + SpriteKit platformer played on your photographed paper. iOS 16+, iPhone and iPad. Everything is processed and saved on your device; there are no paid services, servers, ads, or purchases.
 
@@ -26,7 +26,7 @@ Start and finish are separate editor tools. The importer suggests positions abov
 
 1. Choose Scan a drawing → Camera and approve camera access, or use Photos.
 2. Crop out the desk. Optional auto-straightening finds the sheet's corners. Choose collision precision and sensitivity, then update the preview.
-3. Toggle Outlines to inspect hidden collision boundaries. With it off, the preview shows the original paper and cutouts. Recognition corrects lighting casts and accepts dark/faded ink. If a marker is missed or confused with another color, choose its color under Match your own markers and tap the actual ink in your photo. You can match every colored marker separately. Adjust sensitivity if needed.
+3. Toggle Outlines to inspect hidden collision boundaries, or Show detected colors to inspect the actual classifications. Recognition separates neutral/dark ink from color before considering hue, so weak brownish black is not automatically assigned orange. It also rejects low-confidence color guesses. If a marker is missed, use Match paper and ink: tap Paper and sample unmarked paper, tap Black and sample a black stroke, then match Green/Purple or any other ink. Lighting correction changes recognition only, not the visible photograph. Adjust sensitivity if needed.
 4. Open the editor: Zoom / Pan is selected automatically. Pinch with two fingers to zoom and drag to pan; the zoom slider still works. Then choose Start and Finish to position them and press Test. Brush, line, rectangle, fill, erase, undo/redo, and JSON import/export remain available. Existing photo levels can use menu → Recheck drawing colors to rerun recognition without taking another photo. Replacement is confirmed and undoable.
 5. Touch an arrow to move immediately. Release it to stop on regular ground. Green surfaces intentionally retain momentum. Facing has been reversed from 1.1 to suit the supplied artwork. Rounded feet, ground snapping, and a maximum 12-point step assist let the player walk over small uneven pen strokes while full walls still block movement. Tap jump for a short hop; hold it for a taller jump.
 

@@ -200,19 +200,67 @@ enum ColorClassifier {
         return (hue,d/max(high,0.00001),high,d)
     }
     static func hueDistance(_ a:Double,_ b:Double) -> Double { let d = abs(a-b); return min(d,360-d) }
+    static func lab(r:Double,g:Double,b:Double) -> (l:Double,a:Double,b:Double,chroma:Double) {
+        func linear(_ c:Double) -> Double { c <= 0.04045 ? c/12.92 : pow((c+0.055)/1.055,2.4) }
+        let r = linear(max(0,min(1,r))), g = linear(max(0,min(1,g))), b = linear(max(0,min(1,b)))
+        func f(_ c:Double) -> Double { c > 0.008856 ? cbrt(c) : 7.787*c+16.0/116 }
+        let x = f((0.4124564*r+0.3575761*g+0.1804375*b)/0.95047)
+        let y = f(0.2126729*r+0.7151522*g+0.072175*b)
+        let z = f((0.0193339*r+0.119192*g+0.9503041*b)/1.08883)
+        let a = 500*(x-y), bb = 200*(y-z)
+        return (116*y-16,a,bb,hypot(a,bb))
+    }
     static func classify(r:Double,g:Double,b:Double,tolerance:Double,matches:[Int:MarkerColor] = [:]) -> Tile {
         let c = hsv(r:r,g:g,b:b)
-        if c.v < 0.32 && c.chroma < 0.085 && c.s < 0.35 { return .solid }
-        var minSaturation = 0.13-tolerance*0.09
-        if let faintest = matches.values.map({ hsv(r:$0.r,g:$0.g,b:$0.b).s }).min() { minSaturation = min(minSaturation,max(0.025,faintest*0.45)) }
-        guard c.s >= minSaturation, c.chroma > 0.025-tolerance*0.01, c.v > 0.045 else {
-            return c.v < 0.22+tolerance*0.18 ? .solid : .empty
+        if c.v > 0.9 && c.s < 0.025 { return .empty }
+        let p = lab(r:r,g:g,b:b)
+
+        // Learned black and learned ink are evaluated using actual color signal,
+        // before default hue bands. Neutral shadows must never be forced into
+        // orange merely because orange happens to be the nearest hue.
+        if let black = matches[Tile.solid.rawValue] {
+            let s = lab(r:black.r,g:black.g,b:black.b)
+            if p.l <= min(82,s.l+16) && hypot(p.a-s.a,p.b-s.b) < max(12,s.chroma*0.6) { return .solid }
         }
-        var hues: [(Tile,Double)] = [(.hazard,0),(.speed,30),(.star,55),(.ice,135),(.lowGravity,185),(.bounce,220),(.crate,280),(.checkpoint,325)]
-        for i in hues.indices {
-            if let sample = matches[hues[i].0.rawValue] { hues[i].1 = hsv(r:sample.r,g:sample.g,b:sample.b).h }
+        var learned: (tile:Tile,score:Double)?
+        for (key,sample) in matches where key >= 2 {
+            guard let tile = Tile(rawValue:key) else { continue }
+            let s = lab(r:sample.r,g:sample.g,b:sample.b), hue = hsv(r:sample.r,g:sample.g,b:sample.b).h
+            let angle = hueDistance(c.h,hue), colorDistance = hypot(p.a-s.a,p.b-s.b)
+            if p.chroma >= max(3.5,s.chroma*0.13) && angle < 16+tolerance*14 && colorDistance < max(12,s.chroma*0.8) {
+                let score = angle+colorDistance*0.15+abs(p.l-s.l)*0.08
+                if learned == nil || score < learned!.score { learned = (tile,score) }
+            }
         }
-        return hues.min { hueDistance(c.h,$0.1) < hueDistance(c.h,$1.1) }?.0 ?? .empty
+        if let learned { return learned.tile }
+
+        let warmNeutral = (10...85).contains(c.h) && p.chroma < 26 && p.l < 65
+        if (p.l < 60 && p.chroma < 13) || (p.l < 68 && p.chroma < 6) || warmNeutral { return .solid }
+        if p.chroma < 5 || c.v < 0.035 { return .empty }
+
+        let tile: Tile
+        switch c.h {
+        case 0..<15, 345...360: tile = .hazard
+        case 15..<42: tile = .speed
+        case 42..<80: tile = .star
+        case 80..<170: tile = .ice
+        case 170..<200: tile = .lowGravity
+        case 200..<242: tile = .bounce
+        case 242..<312: tile = .crate
+        default: tile = .checkpoint
+        }
+        let minimum: Double
+        switch tile {
+        case .speed: minimum = 28
+        case .hazard,.star: minimum = 17
+        case .ice: minimum = 8.5
+        case .crate: minimum = 10
+        default: minimum = 11
+        }
+        // Sensitivity changes the confidence gate slightly, not the distinction
+        // between black ink and a gameplay color.
+        guard p.chroma >= minimum*(1.08-0.16*tolerance) else { return p.l < 50 ? .solid : .empty }
+        if tile == .speed && p.l < 35 && c.s < 0.65 { return .solid }
+        return tile
     }
 }
-
