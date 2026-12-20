@@ -217,8 +217,14 @@ struct ScanView: View {
         guard let crop = cg.cropping(to:CGRect(x:max(0,px-2),y:max(0,py-2),width:min(5,cg.width-max(0,px-2)),height:min(5,cg.height-max(0,py-2)))), let pixels = DrawingReader.rgba(crop) else { return }
         // Use a real pixel from the patch instead of averaging a narrow stroke
         // with white paper. The median luminance rejects isolated camera noise.
-        let colors = stride(from:0,to:pixels.count,by:4).map { i in MarkerColor(r:Double(pixels[i])/255,g:Double(pixels[i+1])/255,b:Double(pixels[i+2])/255) }
-            .sorted { $0.r+$0.g+$0.b < $1.r+$1.g+$1.b }
+        var colors: [MarkerColor] = []
+        for i in stride(from:0,to:pixels.count,by:4) {
+            colors.append(MarkerColor(r:Double(pixels[i])/255,g:Double(pixels[i+1])/255,b:Double(pixels[i+2])/255))
+        }
+        colors.sort { a,b in
+            let first = a.r+a.g+a.b, second = b.r+b.g+b.b
+            return first < second
+        }
         guard !colors.isEmpty else { return }
         pickedInk = PickedInk(color:colors[max(0,colors.count/4)])
     }
@@ -281,4 +287,5 @@ struct CameraPicker: UIViewControllerRepresentable {
         func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]) { onResult(info[.originalImage] as? UIImage) }
     }
 }
+
 

@@ -203,7 +203,7 @@ struct InkSample: Codable, Equatable, Identifiable {
     var kind: Int
 }
 
-// Match a marker's absorption direction as well as its actual Lab color.
+// Match a marker's chroma direction as well as its actual Lab color.
 // Mixing ink with white paper changes its strength much more than its direction.
 // Several independent samples can describe the same marker under uneven light.
 enum InkMatcher {
@@ -317,3 +317,4 @@ enum ColorClassifier {
         return tile
     }
 }
+
