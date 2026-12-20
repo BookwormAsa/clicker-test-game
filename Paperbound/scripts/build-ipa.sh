@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build dist
 xcodebuild -version
-swiftc Paperbound/Level.swift Tests/LevelChecks.swift -o build/level-checks
+swiftc Paperbound/Level.swift Paperbound/PaperGeometry.swift Tests/LevelChecks.swift -o build/level-checks
 build/level-checks
 plutil -lint Paperbound.xcodeproj/project.pbxproj Paperbound/PrivacyInfo.xcprivacy
 xcodebuild -project Paperbound.xcodeproj -scheme Paperbound -configuration Release \

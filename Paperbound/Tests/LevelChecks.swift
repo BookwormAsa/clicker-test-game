@@ -20,6 +20,20 @@ import Foundation
         for (r,g,b,tile) in colors {
             precondition(ColorClassifier.classify(r:r,g:g,b:b,tolerance:0.5) == tile,"Drawing colors must map to the six documented objects")
         }
+        var mask = [UInt8](repeating:0,count:100)
+        for y in 2..<8 { for x in 2..<4 { mask[y*10+x] = 1 } }
+        for y in 6..<8 { for x in 4..<8 { mask[y*10+x] = 1 } }
+        let outlines = PaperGeometry.contours(mask:mask,width:10,height:10)
+        precondition(outlines.count == 1 && outlines[0].points.count == 6,"Concave ink must retain its L-shaped boundary")
+        mask = [UInt8](repeating:0,count:100)
+        for y in 1..<9 { for x in 1..<9 where x == 1 || x == 8 || y == 1 || y == 8 { mask[y*10+x] = 1 } }
+        precondition(PaperGeometry.contours(mask:mask,width:10,height:10).count == 2,"Interior holes need separate boundaries")
+        mask = [UInt8](repeating:0,count:100); mask[11] = 1; mask[22] = 1
+        precondition(PaperGeometry.contours(mask:mask,width:10,height:10).count == 2,"Diagonal marks must not become one self-crossing path")
+        let legacy = try JSONSerialization.jsonObject(with:JSONEncoder().encode(demo)) as! [String:Any]
+        let legacyData = try JSONSerialization.data(withJSONObject:legacy.filter { $0.key != "paper" && $0.key != "paperEdits" })
+        let decodedLegacy = try JSONDecoder().decode(Level.self,from:legacyData)
+        precondition(decodedLegacy.isValid,"Older levels must remain loadable")
         print("Level checks passed: serialization, validation, brush, flood fill, bounds, markers, six-color classifier")
     }
 }

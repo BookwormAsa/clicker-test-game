@@ -54,7 +54,7 @@ struct EditorView: View {
     @State private var importer = false
     @State private var issue: String?
     @State private var showGuide = false
-    init(initial:Level) { _level = State(initialValue:initial) }
+    init(initial:Level) { _level = State(initialValue:initial); _grid = State(initialValue:initial.paper == nil) }
 
     var body: some View {
         NavigationStack {
@@ -73,7 +73,7 @@ struct EditorView: View {
                 GeometryReader { geometry in
                     ScrollView([.horizontal,.vertical]) {
                         let width = max(geometry.size.width-32,640)*zoom
-                        let height = width*CGFloat(level.rows)/CGFloat(level.columns)
+                        let height = width/level.aspect
                         LevelCanvas(level:level,showGrid:grid)
                             .frame(width:width,height:height)
                             .overlay {
@@ -148,7 +148,7 @@ struct EditorView: View {
             do {
                 let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let data = try Data(contentsOf:url)
-                guard data.count < 2_000_000 else { throw CocoaError(.fileReadTooLarge) }
+                guard data.count < 96_000_000 else { throw CocoaError(.fileReadTooLarge) }
                 var imported = try JSONDecoder().decode(Level.self,from:data)
                 guard imported.isValid else { throw CocoaError(.fileReadCorruptFile) }
                 checkpoint(); imported.id = level.id; level = imported; library.save(level)
@@ -172,7 +172,7 @@ struct EditorView: View {
                 Section("World") {
                     TextField("Name",text:$level.name).onChange(of:level.name) { level.name = String($0.prefix(100)) }
                     Toggle("Collect all stars to finish",isOn:$level.requireStars)
-                    Text("\(level.columns) × \(level.rows) cells · \(level.starCount) stars").foregroundStyle(.secondary)
+                    Text(level.paper == nil ? "\(level.columns) × \(level.rows) cells · \(level.starCount) stars" : "Original paper artwork · \(level.starCount) stars").foregroundStyle(.secondary)
                 }
                 Section("Check before playing") {
                     if level.warnings.isEmpty { Label("Start and finish look clear",systemImage:"checkmark.circle").foregroundStyle(.green) }

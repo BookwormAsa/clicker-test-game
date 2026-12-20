@@ -44,12 +44,12 @@ struct HomeView: View {
                     }
                     ForEach(library.levels) { level in
                         VStack(alignment:.leading,spacing:14) {
-                            LevelCanvas(level:level,showGrid:false).aspectRatio(CGFloat(level.columns)/CGFloat(level.rows),contentMode:.fit)
+                            LevelCanvas(level:level,showGrid:false).aspectRatio(level.aspect,contentMode:.fit)
                                 .clipShape(RoundedRectangle(cornerRadius:16))
                             HStack {
                                 VStack(alignment:.leading,spacing:3) {
                                     Text(level.name).font(.headline)
-                                    Text("\(level.columns) × \(level.rows) · \(level.starCount) stars").font(.caption).foregroundStyle(.secondary)
+                                    Text(level.paper == nil ? "\(level.columns) × \(level.rows) · \(level.starCount) stars" : "Original paper · \(level.starCount) stars").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Menu {
@@ -104,7 +104,7 @@ struct DrawingGuide: View {
                 }
                 Section("Get a clean scan") {
                     Text("Use white paper and bold, filled-in shapes. Photograph it flat in even light. Keep shadows, words, and the edge of your desk outside the crop.")
-                    Text("The importer turns colors into grid cells. Thin lines can disappear; fill platforms at least one grid cell thick. Adjust crop, sensitivity, and grid resolution before importing.")
+                    Text("Your photo stays visible as the stage. The importer follows the ink with hidden collision outlines instead of replacing it with tiles. Purple ink is lifted into movable cutouts, leaving white paper underneath. Adjust crop, sensitivity, and collision precision before importing.")
                     Text("Start and finish are editor markers, not drawing colors. Place them in clear space above a platform after scanning.")
                 }
                 Section("Play") {
@@ -134,6 +134,27 @@ struct LevelCanvas: View {
         Canvas { context,size in
             let w = size.width/CGFloat(level.columns), h = size.height/CGFloat(level.rows)
             context.fill(Path(CGRect(origin:.zero,size:size)),with:.color(.paper))
+            if let paper = level.paper {
+                if let image = PaperImages.image(paper.backgroundPNG,id:paper.id) { context.draw(Image(uiImage:image),in:CGRect(origin:.zero,size:size)) }
+                for object in paper.objects {
+                    if let image = PaperImages.image(object.imagePNG,id:object.id) {
+                        let b = object.bounds
+                        context.draw(Image(uiImage:image),in:CGRect(x:b.x*size.width,y:b.y*size.height,width:b.width*size.width,height:b.height*size.height))
+                    }
+                }
+                for (index,_) in level.paperEdits ?? [:] {
+                    let rect = CGRect(x:CGFloat(index%level.columns)*w,y:CGFloat(index/level.columns)*h,width:w+0.25,height:h+0.25)
+                    context.fill(Path(rect),with:.color(.white))
+                }
+                if showGrid {
+                    for shape in paper.shapes {
+                        guard let first = shape.points.first else { continue }
+                        var path = Path(); path.move(to:CGPoint(x:first.x*size.width,y:first.y*size.height))
+                        for p in shape.points.dropFirst() { path.addLine(to:CGPoint(x:p.x*size.width,y:p.y*size.height)) }; path.closeSubpath()
+                        context.stroke(path,with:.color((Tile(rawValue:shape.kind) ?? .solid).color.opacity(0.65)),lineWidth:1.5)
+                    }
+                }
+            }
             for y in 0..<level.rows { for x in 0..<level.columns {
                 let tile = level.tile(x,y)
                 guard tile != .empty else { continue }

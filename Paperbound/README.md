@@ -1,50 +1,50 @@
-# Paperbound
+# Paperbound 1.1
 
-A native SwiftUI + SpriteKit drawing-to-platformer game. iOS 16+, iPhone and iPad. No paid services, accounts, servers, ads, or purchases. All photo processing and level storage stay on your device.
+A native SwiftUI + SpriteKit platformer played on your photographed paper. iOS 16+, iPhone and iPad. Everything is processed and saved on your device; there are no paid services, servers, ads, or purchases.
 
-## Six drawing colors
+## Your drawing stays your drawing
 
-| Color | What it becomes |
+The app retains the cropped photograph as the visible stage, at its original aspect ratio and up to 4096 pixels on its longest side. It does not replace photographed lines with visible blocks. Hidden collision paths follow the classified ink, including concave shapes and holes. The precision setting changes collision detection, not the appearance of the image.
+
+Purple regions are lifted into movable cutouts using the original pixels and a shape-based physics body. Their former locations on the background become white paper. Yellow marks are similarly lifted into collectibles, so collecting them reveals white paper. Other drawing colors and decorative marks remain in the photograph.
+
+| Color | Behavior |
 |---|---|
 | Black | Solid ground and walls |
 | Red | Lethal ground |
-| Purple | Gravity boxes you can push and stand on |
-| Blue | Bounce pads |
-| Green | Slippery solid ground |
-| Yellow | Collectible stars |
+| Purple | Falling, pushable cutouts |
+| Blue | Bounce surfaces |
+| Green | Slippery ground |
+| Yellow | Collectibles |
 
-**Start and finish are placed separately in the editor.** No drawing color is reserved for them.
+Start and finish are separate editor tools. The importer suggests positions above detected ground; you can move them anywhere suitable. Color detection is approximate: crop out desk edges and shadows, use good lighting, and inspect collision outlines before playing.
 
-## Scan → edit → play
+## Scan, edit, play
 
-1. Tap **Scan a drawing**, then **Camera** to photograph your paper inside the app, or **Photos** to import a picture.
-2. Use bold, filled-in colored shapes on white paper with even lighting. Crop out desk edges and shadows. Auto-straighten tries to find the paper rectangle; manual crop sliders work if it cannot.
-3. Choose a grid resolution, adjust sensitivity, and update the detected preview. This is color-to-grid conversion, so very thin lines and ambiguous colors may need correction.
-4. Open the editor. Use **Start** and **Finish** to put markers in clear space above platforms. Leave two clear cells above each marker.
-5. Paint with 1/3/5-cell brushes, lines, filled rectangles, flood fill, or erase. Use **Pan** to move the canvas and the zoom slider to zoom. Undo/redo supports 50 editing operations. The grid can be hidden.
-6. World settings lets you rename the level, require all stars before finishing, and review marker warnings. The menu exports/imports JSON level files, opens the drawing guide, or scans a replacement canvas. Scan replacement is confirmed and undoable.
-7. Tap **Test**. Hold arrows to move. Tap jump for a short hop; hold it for height. Movement includes acceleration, air control, coyote time, jump buffering, low friction on green ground, and a following camera with look-ahead. Landscape is recommended; portrait also works.
+1. Choose Scan a drawing → Camera and approve camera access, or use Photos.
+2. Crop out the desk. Optional auto-straightening finds the sheet's corners. Choose collision precision and sensitivity, then update the preview.
+3. Toggle Outlines to inspect hidden collision boundaries. With it off, the preview shows the original paper and cutouts.
+4. Open the editor, position Start and Finish, and press Test. Brush, line, rectangle, fill, erase, zoom, pan, undo/redo, and JSON import/export are also available. Editing paints or erases the chosen area; the rest of the photograph stays intact.
+5. Touch an arrow to move immediately. Release it to stop on regular ground. Green surfaces intentionally retain momentum. The character flips to face your movement direction and tilts as it runs. Tap jump for a short hop; hold it for a taller jump.
 
-The included **First scribble** world demonstrates the six tile types. Levels auto-save locally after editing strokes, on Done/Test, and when the app backgrounds. Deleting the app removes its local worlds, so export JSON before uninstalling.
+First scribble is a hand-built practice course; scanned worlds use their actual paper artwork. Existing grid levels remain loadable. Scans created by version 1.0 must be scanned again because that version did not save the source photo.
 
-## Your character and impact sounds
+## Ragdoll sounds
 
-The supplied transparent character artwork is bundled unchanged. It tilts in the movement direction. Death creates three physics bodies for its head and two body sections, joined with rotational limits. The character is flung into a loose paper ragdoll and stays visible until you retry. Falling boxes can crush it.
+Your supplied PNG is included unchanged. Death separates it into three joined physics sections and flings it into a paper ragdoll. Ragdoll/surface contacts choose from twelve peak-normalized impact clips from your recording, with a short cooldown to avoid repeated sounds from one impact.
 
-Twelve individual impact clips were cut at pauses in the supplied recording. Each was peak-normalized toward -1.5 dBFS, limited, given short fades, and converted to mono WAV. They are chosen randomly on ragdoll/surface contacts, with a brief cooldown to avoid overlapping audio spam. The full original recording is not bundled. Pause includes a sound toggle; audio respects the iPhone silent switch and system volume.
+Version 1.1 uses media audio, so effects play even in iPhone Silent Mode. The pause menu has Impact sounds and Test sound. Use your media volume controls if needed; the app does not change system volume. The full original recording is not bundled.
 
-## Windows installation
+## Update on Windows
 
-Download **Paperbound-unsigned.ipa** from a successful **Build Paperbound IPA** GitHub Actions run. Extract the artifact ZIP, then load the IPA into Sideloadly. Use the same Windows/iTunes/iCloud setup used for Pocket Clicker. This app has a separate bundle ID: `com.bookwormasa.paperbound`.
+Load the new Paperbound-unsigned.ipa into Sideloadly, use the same free Apple account and bundle ID (com.bookwormasa.paperbound), and install over the existing app to preserve worlds. Keep Developer Mode enabled. Approve account/device and camera prompts on your devices.
 
-Sign with your free Apple account in Sideloadly. Approve account verification there, trust the developer on the iPhone if prompted, and keep Developer Mode enabled. Camera permission is requested only when you tap Camera. No microphone permission is needed.
+Free-account signatures normally last seven days. Refresh using the same IPA/account/bundle ID. The three-app limit still applies. Export important worlds before uninstalling; deleting the app removes local saves.
 
-A free-account signature normally expires in seven days. Refresh using the same Apple account and bundle ID; install over the existing app to preserve levels. The free-account three-app limit still applies. No App Store upload or paid Apple membership is used.
+## Build and verification
 
-## Source and build
+The project lives in Paperbound/ inside the existing repository, preserving the clicker source. The workflow is .github/workflows/build-paperbound.yml at the repository root. It uses a standard public-repository macOS runner, rejects private-repository runs, and retains artifacts for one day.
 
-This project is in `Paperbound/` inside the existing clicker repository; the earlier clicker source is retained. The workflow lives at the repository root in `.github/workflows/build-paperbound.yml`. It uses the free standard public-repository macOS runner, refuses private-repository builds, uploads only the IPA and checksum, and expires artifacts after one day.
+On a Mac, bash scripts/build-ipa.sh runs model/contour checks and builds an unsigned ARM64 device IPA. bash scripts/test-simulator.sh runs native import and UI checks, including original-resolution artwork retention, unchanged static pixels, white physics-object holes, instant touch movement, facing changes, audio start, death/retry, and a paper-style fixture through scan → editor → gameplay.
 
-On a Mac with Xcode: run `bash scripts/build-ipa.sh` from this folder. It runs model checks, compiles an unsigned physical-device build, verifies the ARM64 executable, bundle resources, camera usage text, absence of signing/provisioning, and IPA ZIP structure, then writes `dist/Paperbound-unsigned.ipa`.
-
-The camera and real-device controls/audio still require testing on your iPhone. Photo detection is approximate, and the editor is the final authority for your playable geometry. Purple regions are converted into rectangular physical pieces up to four cells wide/high for stable simulation.
+Actual camera capture, real marker/paper recognition, speaker audibility, and gameplay feel still require your physical iPhone. No App Store publication or paid Apple membership is used.

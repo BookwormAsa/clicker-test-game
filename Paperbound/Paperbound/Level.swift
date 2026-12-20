@@ -40,6 +40,40 @@ enum Tile: Int, Codable, CaseIterable, Identifiable {
 
 struct Cell: Codable, Equatable { var x: Int; var y: Int }
 
+struct PaperPoint: Codable, Equatable { var x: Double; var y: Double }
+struct PaperBounds: Codable, Equatable {
+    var x: Double; var y: Double; var width: Double; var height: Double
+    func contains(_ x:Double,_ y:Double) -> Bool { x >= self.x && y >= self.y && x <= self.x+width && y <= self.y+height }
+}
+struct PaperShape: Codable, Equatable {
+    var kind: Int
+    var points: [PaperPoint]
+}
+struct PaperObject: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var kind: Int
+    var bounds: PaperBounds
+    var imagePNG: Data
+}
+struct PaperDrawing: Codable, Equatable {
+    var id = UUID()
+    var imageWidth: Int
+    var imageHeight: Int
+    var backgroundPNG: Data
+    var maskWidth: Int
+    var maskHeight: Int
+    var mask: Data
+    var shapes: [PaperShape]
+    var objects: [PaperObject]
+    var isValid: Bool {
+        (1...12288).contains(imageWidth) && (1...12288).contains(imageHeight) &&
+        (1...2048).contains(maskWidth) && (1...2048).contains(maskHeight) && mask.count == maskWidth*maskHeight &&
+        backgroundPNG.count <= 64_000_000 && objects.count <= 1024 && shapes.count <= 4096 &&
+        shapes.allSatisfy { [1,2,4,5].contains($0.kind) && $0.points.count >= 3 && $0.points.count <= 20000 && $0.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y) } } &&
+        objects.allSatisfy { [3,6].contains($0.kind) && $0.imagePNG.count <= 16_000_000 && $0.bounds.x.isFinite && $0.bounds.y.isFinite && $0.bounds.width.isFinite && $0.bounds.height.isFinite && $0.bounds.width > 0 && $0.bounds.height > 0 && $0.bounds.x >= 0 && $0.bounds.y >= 0 && $0.bounds.x+$0.bounds.width <= 1.001 && $0.bounds.y+$0.bounds.height <= 1.001 }
+    }
+}
+
 struct Level: Codable, Identifiable, Equatable {
     var id = UUID()
     var name = "Untitled world"
@@ -50,6 +84,10 @@ struct Level: Codable, Identifiable, Equatable {
     var goal = Cell(x: 58, y: 29)
     var requireStars = false
     var modified = Date()
+    var paper: PaperDrawing?
+    // Nil for old levels. Entries explicitly override the photographed artwork.
+    var paperEdits: [Int:Int]?
+    var aspect: Double { if let paper { return Double(paper.imageWidth)/Double(paper.imageHeight) }; return Double(columns)/Double(rows) }
 
     func contains(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < columns && y < rows }
     func tile(_ x: Int, _ y: Int) -> Tile {
@@ -59,12 +97,19 @@ struct Level: Codable, Identifiable, Equatable {
     mutating func set(_ tile: Tile, _ x: Int, _ y: Int) {
         guard contains(x, y) else { return }
         tiles[y * columns + x] = tile.rawValue
+        if paper != nil {
+            if paperEdits == nil { paperEdits = [:] }
+            paperEdits?[y*columns+x] = tile.rawValue
+            let px = (Double(x)+0.5)/Double(columns), py = (Double(y)+0.5)/Double(rows)
+            paper?.objects.removeAll { $0.bounds.contains(px,py) || (Int(($0.bounds.x+$0.bounds.width/2)*Double(columns)) == x && Int(($0.bounds.y+$0.bounds.height/2)*Double(rows)) == y) }
+        }
     }
     var isValid: Bool {
         (24...128).contains(columns) && (16...72).contains(rows) && tiles.count == columns * rows &&
-        tiles.allSatisfy { (0...6).contains($0) } && contains(spawn.x, spawn.y) && contains(goal.x, goal.y) && name.count <= 100
+        tiles.allSatisfy { (0...6).contains($0) } && contains(spawn.x, spawn.y) && contains(goal.x, goal.y) && name.count <= 100 &&
+        (paper?.isValid ?? true) && (paperEdits?.allSatisfy { $0.key >= 0 && $0.key < tiles.count && (0...6).contains($0.value) } ?? true)
     }
-    var starCount: Int { tiles.filter { $0 == Tile.star.rawValue }.count }
+    var starCount: Int { tiles.filter { $0 == Tile.star.rawValue }.count + (paper?.objects.filter { $0.kind == Tile.star.rawValue }.count ?? 0) }
     var warnings: [String] {
         var result: [String] = []
         if spawn == goal { result.append("Start and finish are in the same spot.") }
@@ -73,7 +118,7 @@ struct Level: Codable, Identifiable, Equatable {
                 result.append("\(label) overlaps an object. Erase the tiles around it.")
             }
         }
-        if !tiles.contains(Tile.solid.rawValue) && !tiles.contains(Tile.ice.rawValue) { result.append("There is no solid ground yet.") }
+        if !tiles.contains(Tile.solid.rawValue) && !tiles.contains(Tile.ice.rawValue) && !(paper?.shapes.contains { $0.kind == 1 || $0.kind == 5 } ?? false) { result.append("There is no solid ground yet.") }
         return result
     }
     mutating func flood(_ tile: Tile, at cell: Cell) {

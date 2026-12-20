@@ -34,9 +34,12 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
     private var artwork = SKSpriteNode()
     private var follow = SKCameraNode()
     private var ragParts: [SKNode] = []
+    private var facing = 1
+    private var diagnosticClock = 0.0
     private let tileSize: CGFloat = 24
     private var worldWidth: CGFloat { CGFloat(level.columns)*tileSize }
-    private var worldHeight: CGFloat { CGFloat(level.rows)*tileSize }
+    private var worldHeight: CGFloat { worldWidth/level.aspect }
+    private var tileHeight: CGFloat { worldHeight/CGFloat(level.rows) }
 
     init(level:Level,status:RunStatus) {
         self.level = level; self.status = status
@@ -64,25 +67,76 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
         status.dead = false; status.won = false; status.stars = 0; status.message = ""
         elapsed = 0; status.elapsed = 0; lastTime = 0; jumpLock = 0; coyote = 0; bounceLock = 0
         releaseControls(); audio.stop()
-        buildBackground(); buildTiles(); buildMarkers(); spawn()
+        facing = 1
+        buildBackground(); buildPaper(); buildTiles(); buildMarkers(); spawn()
         updateCamera(snap:true)
     }
-    private func point(_ cell:Cell) -> CGPoint { CGPoint(x:(CGFloat(cell.x)+0.5)*tileSize,y:(CGFloat(level.rows-cell.y)-0.5)*tileSize) }
+    private func point(_ cell:Cell) -> CGPoint { CGPoint(x:(CGFloat(cell.x)+0.5)*tileSize,y:(CGFloat(level.rows-cell.y)-0.5)*tileHeight) }
     private func color(_ tile:Tile) -> UIColor {
         let hex = tile.hex
         return UIColor(red:CGFloat((hex>>16)&255)/255,green:CGFloat((hex>>8)&255)/255,blue:CGFloat(hex&255)/255,alpha:1)
     }
     private func buildBackground() {
+        if let paper = level.paper, let image = PaperImages.image(paper.backgroundPNG,id:paper.id) {
+            backgroundColor = .white
+            let texture = SKTexture(image:image); texture.filteringMode = .linear
+            let photo = SKSpriteNode(texture:texture,size:CGSize(width:worldWidth,height:worldHeight))
+            photo.position = CGPoint(x:worldWidth/2,y:worldHeight/2); photo.zPosition = -20; root.addChild(photo)
+            for (index,_) in level.paperEdits ?? [:] {
+                let patch = SKSpriteNode(color:.white,size:CGSize(width:tileSize+0.1,height:tileHeight+0.1))
+                patch.position = point(Cell(x:index%level.columns,y:index/level.columns)); patch.zPosition = -19; root.addChild(patch)
+            }
+        }
         let path = CGMutablePath()
         for x in stride(from:CGFloat(0),through:worldWidth,by:48) { path.move(to:CGPoint(x:x,y:0)); path.addLine(to:CGPoint(x:x,y:worldHeight)) }
         for y in stride(from:CGFloat(0),through:worldHeight,by:48) { path.move(to:CGPoint(x:0,y:y)); path.addLine(to:CGPoint(x:worldWidth,y:y)) }
-        let grid = SKShapeNode(path:path); grid.strokeColor = UIColor.black.withAlphaComponent(0.04); grid.lineWidth = 1; grid.zPosition = -20; root.addChild(grid)
+        let grid = SKShapeNode(path:path); grid.strokeColor = UIColor.black.withAlphaComponent(0.04); grid.lineWidth = 1; grid.zPosition = -20; if level.paper == nil { root.addChild(grid) }
         let border = SKShapeNode(rect:CGRect(x:0,y:0,width:worldWidth,height:worldHeight)); border.strokeColor = UIColor.black.withAlphaComponent(0.10); border.lineWidth = 3; root.addChild(border)
         for x in [-tileSize/2,worldWidth+tileSize/2] {
             let wall = SKNode(); wall.position = CGPoint(x:x,y:worldHeight/2)
             wall.physicsBody = SKPhysicsBody(rectangleOf:CGSize(width:tileSize,height:worldHeight+400))
             wall.physicsBody?.isDynamic = false; wall.physicsBody?.categoryBitMask = Body.ground
             root.addChild(wall)
+        }
+    }
+    private func buildPaper() {
+        guard let paper = level.paper else { return }
+        for shape in PaperGeometry.shapes(for:level) {
+            guard let first = shape.points.first else { continue }
+            let path = CGMutablePath()
+            path.move(to:CGPoint(x:first.x*worldWidth,y:(1-first.y)*worldHeight))
+            for p in shape.points.dropFirst() { path.addLine(to:CGPoint(x:p.x*worldWidth,y:(1-p.y)*worldHeight)) }; path.closeSubpath()
+            let node = SKNode(); let body = SKPhysicsBody(edgeLoopFrom:path); node.physicsBody = body
+            body.isDynamic = false; body.restitution = 0
+            switch Tile(rawValue:shape.kind) ?? .solid {
+            case .hazard: body.categoryBitMask = Body.hazard
+            case .bounce: body.categoryBitMask = Body.bounce
+            case .ice: body.categoryBitMask = Body.ice
+            default: body.categoryBitMask = Body.ground
+            }
+            body.friction = shape.kind == Tile.ice.rawValue ? 0 : 0.35
+            body.collisionBitMask = Body.hero | Body.box | Body.rag
+            body.contactTestBitMask = Body.hero | Body.rag
+            // Geometry is intentionally invisible: only the original photo shows.
+            root.addChild(node)
+        }
+        for object in paper.objects {
+            guard let image = PaperImages.image(object.imagePNG,id:object.id) else { continue }
+            let b = object.bounds, texture = SKTexture(image:image); texture.filteringMode = .linear
+            let size = CGSize(width:b.width*worldWidth,height:b.height*worldHeight)
+            let node = SKSpriteNode(texture:texture,size:size)
+            node.position = CGPoint(x:(b.x+b.width/2)*worldWidth,y:(1-b.y-b.height/2)*worldHeight); node.zPosition = 2
+            if object.kind == Tile.crate.rawValue {
+                let body = SKPhysicsBody(texture:texture,alphaThreshold:0.12,size:size); node.physicsBody = body
+                body.mass = max(0.25,size.width*size.height/2200); body.friction = 0.4; body.restitution = 0.06
+                body.linearDamping = 0.2; body.angularDamping = 1.5; body.usesPreciseCollisionDetection = true
+                body.categoryBitMask = Body.box; body.collisionBitMask = Body.surfaces | Body.hero | Body.rag | Body.hazard
+                body.contactTestBitMask = Body.hero | Body.rag
+            } else {
+                let body = SKPhysicsBody(texture:texture,alphaThreshold:0.12,size:size); node.physicsBody = body
+                body.isDynamic = false; body.categoryBitMask = Body.star; body.collisionBitMask = 0; body.contactTestBitMask = Body.hero
+            }
+            root.addChild(node)
         }
     }
     private func buildTiles() {
@@ -100,8 +154,8 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
                 if !matches { break }; height += 1
             }
             for yy in y..<y+height { for xx in x..<x+width { used.insert(yy*level.columns+xx) } }
-            let size = CGSize(width:CGFloat(width)*tileSize,height:CGFloat(height)*tileSize)
-            let position = CGPoint(x:(CGFloat(x)+CGFloat(width)/2)*tileSize,y:(CGFloat(level.rows-y)-CGFloat(height)/2)*tileSize)
+            let size = CGSize(width:CGFloat(width)*tileSize,height:CGFloat(height)*tileHeight)
+            let position = CGPoint(x:(CGFloat(x)+CGFloat(width)/2)*tileSize,y:(CGFloat(level.rows-y)-CGFloat(height)/2)*tileHeight)
             addBlock(tile,size:size,position:position)
         } }
     }
@@ -189,8 +243,10 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             let target: CGFloat = direction*235
             let acceleration: CGFloat = direction == 0 ? (ground == nil ? 450 : icy ? 120 : 2500) : (ground == nil ? 1450 : icy ? 700 : 2600)
             let change = acceleration*CGFloat(dt)
-            if body.velocity.dx < target { body.velocity.dx = min(target,body.velocity.dx+change) }
+            if !icy { body.velocity.dx = target }
+            else if body.velocity.dx < target { body.velocity.dx = min(target,body.velocity.dx+change) }
             else { body.velocity.dx = max(target,body.velocity.dx-change) }
+            if direction != 0 { facing = direction < 0 ? -1 : 1; artwork.xScale = CGFloat(facing) }
             if jumpBuffer > 0 && coyote > 0 {
                 body.velocity.dy = 620; jumpBuffer = 0; coyote = 0; jumpLock = 0.14
                 puff(at:CGPoint(x:actor.position.x,y:actor.position.y-23),color:color(.solid),count:5)
@@ -210,6 +266,10 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
             if pendingWin { pendingWin = false; finish() }
         }
         updateCamera(snap:false)
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing"), clock-diagnosticClock > 0.1 {
+            diagnosticClock = clock
+            status.diagnostic = "x=\(Int(actor.position.x));facing=\(facing);sounds=\(audio.playCount);paper=\(level.paper != nil)"
+        }
     }
     private func supportingBody() -> SKPhysicsBody? {
         guard let body = actor.physicsBody, body.velocity.dy < 50 else { return nil }
@@ -227,8 +287,8 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
         let a = contact.bodyA, b = contact.bodyB
         if a.categoryBitMask == Body.rag || b.categoryBitMask == Body.rag {
             let surface = a.categoryBitMask == Body.rag ? b : a
-            if surface.categoryBitMask & (Body.surfaces | Body.hazard) != 0 && clock-lastSound > 0.09 && contact.collisionImpulse > 0.06 {
-                lastSound = clock; audio.hit(strength:contact.collisionImpulse)
+            if surface.categoryBitMask & (Body.surfaces | Body.hazard) != 0 && clock-lastSound > 0.12 {
+                lastSound = clock; audio.hit(strength:12)
             }
             return
         }
@@ -239,7 +299,7 @@ final class PlatformScene: SKScene, SKPhysicsContactDelegate {
         case Body.star: if let node = other.node, !pendingStars.contains(where:{$0 === node}) { pendingStars.append(node) }
         case Body.goal: pendingWin = true
         case Body.bounce:
-            if bounceLock <= 0, let node = other.node, actor.position.y-23 >= node.frame.maxY-9, (actor.physicsBody?.velocity.dy ?? 0) < 160 { pendingBounce = true }
+            if bounceLock <= 0, contact.contactPoint.y <= actor.position.y-12, (actor.physicsBody?.velocity.dy ?? 0) < 160 { pendingBounce = true }
         case Body.box:
             if let node = other.node, node.position.y > actor.position.y+22, other.velocity.dy < -100 { pendingDeath = true }
         default: break

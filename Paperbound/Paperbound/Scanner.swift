@@ -15,12 +15,12 @@ struct ScanView: View {
     @State private var busy = false
     @State private var preview: Level?
     @State private var sensitivity = 0.5
-    @State private var columns = 64
+    @State private var columns = 768
     @State private var left = 0.0
     @State private var top = 0.0
     @State private var right = 1.0
     @State private var bottom = 1.0
-    @State private var overlay = true
+    @State private var overlay = false
     @State private var generation = 0
 
     var body: some View {
@@ -28,7 +28,7 @@ struct ScanView: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
                     Text("A drawing becomes a world.").font(.title.bold())
-                    Text("Use bold colors on white paper. Crop out the desk, then preview the detected tiles. Start and finish are placed in the editor.")
+                    Text("Your actual drawing becomes the stage. Crop out the desk; invisible collision outlines follow the ink. Place start and finish in the editor.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     HStack {
                         Button { requestCamera() } label: { Label("Camera",systemImage:"camera.fill").frame(maxWidth:.infinity).padding(14) }.buttonStyle(.borderedProminent)
@@ -60,21 +60,22 @@ struct ScanView: View {
                                 cropSlider("Bottom",value:$bottom,range:min(1,top+0.1)...1)
                             }
                         }.padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
-                        Picker("Grid detail",selection:$columns) { Text("48 · coarse").tag(48); Text("64 · balanced").tag(64); Text("96 · fine").tag(96) }.pickerStyle(.segmented)
+                        Picker("Collision precision",selection:$columns) { Text("Fast").tag(512); Text("Balanced").tag(768); Text("Precise").tag(1024) }.pickerStyle(.segmented)
                         HStack { Text("Color sensitivity").font(.caption.bold()); Slider(value:$sensitivity,in:0...1,onEditingChanged:{ if !$0 { detect() } }) }
                         Button { detect() } label: { Label(busy ? "Reading colors…" : "Update preview",systemImage:"wand.and.stars").frame(maxWidth:.infinity) }.buttonStyle(.bordered).disabled(busy)
                     }
                     if let preview {
-                        HStack { Text("Detected world").font(.headline); Spacer(); Toggle("Overlay",isOn:$overlay).font(.caption).fixedSize() }
-                        ZStack {
-                            if overlay, let cropped = croppedImage() { Image(uiImage:cropped).resizable().scaledToFill().opacity(0.3) }
-                            LevelCanvas(level:preview,showGrid:true,showMarkers:false).opacity(overlay ? 0.8 : 1)
-                        }.aspectRatio(CGFloat(preview.columns)/CGFloat(preview.rows),contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
-                        Text("\(preview.tiles.filter { $0 != 0 }.count) detected cells. You'll place the start and finish next, and can fix any missed colors.")
+                        HStack { Text("Your paper stage").font(.headline); Spacer(); Toggle("Outlines",isOn:$overlay).font(.caption).fixedSize() }
+                        LevelCanvas(level:preview,showGrid:overlay,showMarkers:false)
+                            .aspectRatio(preview.aspect,contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
+                        Text("Artwork preserved. Purple cutouts become movable objects; white paper is left behind them. Place your start and finish next.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button { onImport(preview) } label: { Label("Open in editor",systemImage:"arrow.right").font(.headline).frame(maxWidth:.infinity).padding(14) }.buttonStyle(.borderedProminent).disabled(busy)
                     } else if image == nil {
                         DrawingPalette()
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+                        Button("Load test drawing") { receive(PaperFixture.image) }.accessibilityIdentifier("scan.fixture")
                     }
                     if busy { ProgressView().frame(maxWidth:.infinity) }
                 }.padding(24)
@@ -100,7 +101,7 @@ struct ScanView: View {
     }
     private func resetCrop() { left = 0; top = 0; right = 1; bottom = 1 }
     private func receive(_ picked:UIImage) {
-        let scale = min(1,2048/max(picked.size.width,picked.size.height))
+        let scale = min(1,4096/max(picked.size.width,picked.size.height))
         let size = CGSize(width:picked.size.width*scale,height:picked.size.height*scale)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let normalized = UIGraphicsImageRenderer(size:size,format:format).image { _ in picked.draw(in:CGRect(origin:.zero,size:size)) }
@@ -185,40 +186,3 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
-enum DrawingReader {
-    static func read(_ image:CGImage,columns:Int,sensitivity:Double) -> Level? {
-        let rows = min(72,max(16,Int((Double(columns)*Double(image.height)/Double(image.width)).rounded())))
-        let w = columns*5, h = rows*5
-        var pixels = [UInt8](repeating:255,count:w*h*4)
-        guard let context = CGContext(data:&pixels,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.setFillColor(UIColor.white.cgColor); context.fill(CGRect(x:0,y:0,width:w,height:h))
-        context.interpolationQuality = .high; context.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
-        var level = Level(); level.name = "Scanned world"; level.columns = columns; level.rows = rows; level.tiles = Array(repeating:0,count:columns*rows)
-        for y in 0..<rows { for x in 0..<columns {
-            var votes = Array(repeating:0,count:7)
-            for dy in 0..<5 { for dx in 0..<5 {
-                let i = ((y*5+dy)*w+x*5+dx)*4
-                let tile = ColorClassifier.classify(r:Double(pixels[i])/255,g:Double(pixels[i+1])/255,b:Double(pixels[i+2])/255,tolerance:sensitivity)
-                votes[tile.rawValue] += 1
-            } }
-            let winner = (1...6).max { votes[$0] < votes[$1] } ?? 0
-            if votes[winner] >= Int(12-sensitivity*7) { level.set(Tile(rawValue:winner) ?? .empty,x,y) }
-        } }
-        // A filled yellow shape creates one collectible, rather than dozens of stars.
-        var visited = Set<Int>()
-        for y in 0..<rows { for x in 0..<columns where level.tile(x,y) == .star {
-            let index = y*columns+x; guard !visited.contains(index) else { continue }
-            var region = [Cell(x:x,y:y)], cursor = 0; visited.insert(index)
-            while cursor < region.count {
-                let c = region[cursor]; cursor += 1
-                for n in [Cell(x:c.x-1,y:c.y),Cell(x:c.x+1,y:c.y),Cell(x:c.x,y:c.y-1),Cell(x:c.x,y:c.y+1)] where level.contains(n.x,n.y) && level.tile(n.x,n.y) == .star {
-                    if visited.insert(n.y*columns+n.x).inserted { region.append(n) }
-                }
-            }
-            for c in region { level.set(.empty,c.x,c.y) }
-            let center = region[region.count/2]; level.set(.star,center.x,center.y)
-        } }
-        level.spawn = Cell(x:3,y:max(2,rows-5)); level.goal = Cell(x:columns-4,y:max(2,rows-5))
-        return level
-    }
-}
