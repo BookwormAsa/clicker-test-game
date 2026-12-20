@@ -19,6 +19,8 @@ lipo "$APP/Paperbound" -verify_arch arm64
 if codesign -dv "$APP" >build/signing.txt 2>&1; then echo 'Unexpected signature'; exit 1; fi
 grep -q 'not signed at all' build/signing.txt
 plutil -lint "$APP/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.bookwormasa.paperbound
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")" = Paperbound
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$APP/Info.plist")" = iPhoneOS
 /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist"
 STAGING="$(mktemp -d "$PWD/build/ipa.XXXXXX")"
