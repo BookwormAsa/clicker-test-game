@@ -80,7 +80,25 @@ enum DrawingReader {
         var mask = [UInt8](repeating:0,count:w*h)
         for i in 0..<w*h {
             let c = normalized(Double(pixels[i*4])/255,Double(pixels[i*4+1])/255,Double(pixels[i*4+2])/255)
-            mask[i] = UInt8(ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue)
+            let mx = i%w, my = i/w
+            let x0 = mx*image.width/w, x1 = max(x0+1,(mx+1)*image.width/w)
+            let y0 = my*image.height/h, y1 = max(y0+1,(my+1)*image.height/h)
+            var darkest = c, strongest = c, darkestValue = (c.r+c.g+c.b)/3, strongestChroma = max(c.r,c.g,c.b)-min(c.r,c.g,c.b)
+            // Preserve narrow marker strokes rather than averaging them away
+            // with paper. Only two representatives need the expensive classifier.
+            for y in y0..<min(image.height,y1) { for x in x0..<min(image.width,x1) {
+                let j = (y*image.width+x)*4
+                let p = normalized(Double(full[j])/255,Double(full[j+1])/255,Double(full[j+2])/255)
+                let value = (p.r+p.g+p.b)/3, chroma = max(p.r,p.g,p.b)-min(p.r,p.g,p.b)
+                if value < darkestValue { darkest = p; darkestValue = value }
+                if chroma > strongestChroma { strongest = p; strongestChroma = chroma }
+            } }
+            let color = ColorClassifier.classify(r:strongest.r,g:strongest.g,b:strongest.b,tolerance:sensitivity,matches:samples)
+            if color != .empty && color != .solid { mask[i] = UInt8(color.rawValue) }
+            else {
+                let dark = ColorClassifier.classify(r:darkest.r,g:darkest.g,b:darkest.b,tolerance:sensitivity,matches:samples)
+                mask[i] = UInt8(dark == .solid ? Tile.solid.rawValue : ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue)
+            }
         }
         let originalMask = mask
         if w > 2 && h > 2 { for y in 1..<h-1 { for x in 1..<w-1 where originalMask[y*w+x] == 0 {
@@ -134,7 +152,7 @@ enum DrawingReader {
                 let c = normalized(Double(full[source])/255,Double(full[source+1])/255,Double(full[source+2])/255)
                 let hsv = ColorClassifier.hsv(r:c.r,g:c.g,b:c.b)
                 let kind = ColorClassifier.classify(r:c.r,g:c.g,b:c.b,tolerance:sensitivity,matches:samples).rawValue
-                guard kind == region.kind || (hsv.chroma > 0.012 && ColorClassifier.hueDistance(hsv.h,region.hue) < 24) else { continue }
+                guard kind == region.kind || (kind == Tile.empty.rawValue && ColorClassifier.lab(r:c.r,g:c.g,b:c.b).chroma > 3.5 && ColorClassifier.hueDistance(hsv.h,region.hue) < 20) else { continue }
                 let dest = ((y-y0)*cw+x-x0)*4
                 for c in 0..<4 { cutout[dest+c] = full[source+c]; background[source+c] = 255 }
                 painted += 1

@@ -48,7 +48,21 @@ enum ImportChecks {
         guard let warmCG = warm.cgImage, let warmPaper = DrawingReader.read(warmCG,columns:320,sensitivity:0.65)?.paper else { preconditionFailure("Warm-light scan failed") }
         precondition(warmPaper.mask[60*320+50] == 3 && warmPaper.mask[60*320+150] == 5,"Lighting correction must recognize purple and green under a warm cast")
         neutralInkRegression()
+        thinInkRegression()
         print("Native import checks passed: nine colors, faded ink, warm lighting, original photo, white cutout holes, character and audio")
+    }
+    private static func thinInkRegression() {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size:CGSize(width:640,height:320),format:format).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x:0,y:0,width:640,height:320))
+            UIColor(red:0.70,green:0.65,blue:0.78,alpha:1).setFill(); ctx.fill(CGRect(x:40,y:61,width:500,height:1))
+            UIColor(red:0.82,green:0.90,blue:0.84,alpha:1).setFill(); ctx.fill(CGRect(x:40,y:141,width:500,height:1))
+        }
+        guard let cg = image.cgImage, let paper = DrawingReader.read(cg,columns:160,sensitivity:0.65)?.paper else { preconditionFailure("Thin-ink scan failed") }
+        let purple = (12..<132).filter { paper.mask[15*160+$0] == 3 }.count
+        let green = (12..<132).filter { paper.mask[35*160+$0] == 5 }.count
+        precondition(purple >= 118 && green >= 118,"Downsampling must not wash one-pixel purple or green strokes into white paper")
+        print("Thin-ink regression passed: purple and green lines survive 4x downsampling")
     }
     private static func neutralInkRegression() {
         let w = 480, h = 300
