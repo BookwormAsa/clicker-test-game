@@ -21,7 +21,7 @@ enum ImportChecks {
         precondition(level.tile(0,0) == .empty && level.tile(4,30) == .empty,"White background must stay empty")
         precondition(HeroArt.image.size.width > 100,"Character asset missing")
         for n in 1...12 {
-            guard let url = Bundle.main.url(forResource:String(format:"impact-%02d",n),withExtension:"wav",subdirectory:"Resources"), let clip = try? AVAudioPlayer(contentsOf:url) else { preconditionFailure("Missing impact audio") }
+            guard let url = Bundle.main.url(forResource:String(format:"impact-%02d",n),withExtension:"wav",subdirectory:"GameAssets"), let clip = try? AVAudioPlayer(contentsOf:url) else { preconditionFailure("Missing impact audio") }
             precondition(clip.duration > 0.1 && clip.duration < 1.5)
         }
         print("Native import checks passed: image orientation, all six colors, connected stars, character, twelve audio clips")

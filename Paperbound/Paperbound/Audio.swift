@@ -4,7 +4,7 @@ import SpriteKit
 
 enum HeroArt {
     static var image: UIImage {
-        UIImage(contentsOfFile:Bundle.main.url(forResource:"hero",withExtension:"png",subdirectory:"Resources")?.path ?? "") ?? UIImage(systemName:"person.fill")!
+        UIImage(contentsOfFile:Bundle.main.url(forResource:"hero",withExtension:"png",subdirectory:"GameAssets")?.path ?? "") ?? UIImage(systemName:"person.fill")!
     }
     static var texture: SKTexture { let t = SKTexture(image:image); t.filteringMode = .nearest; return t }
 }
@@ -18,7 +18,7 @@ final class ImpactAudio {
         try? AVAudioSession.sharedInstance().setCategory(.ambient,mode:.default)
         try? AVAudioSession.sharedInstance().setActive(true)
         for i in 1...12 {
-            if let url = Bundle.main.url(forResource:String(format:"impact-%02d",i),withExtension:"wav",subdirectory:"Resources"),
+            if let url = Bundle.main.url(forResource:String(format:"impact-%02d",i),withExtension:"wav",subdirectory:"GameAssets"),
                let player = try? AVAudioPlayer(contentsOf:url) {
                 player.prepareToPlay(); players.append(player)
             }

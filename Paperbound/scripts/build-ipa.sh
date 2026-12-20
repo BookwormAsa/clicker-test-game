@@ -11,8 +11,9 @@ xcodebuild -project Paperbound.xcodeproj -scheme Paperbound -configuration Relea
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= ARCHS=arm64 build
 APP="build/Device/Build/Products/Release-iphoneos/Paperbound.app"
 test -f "$APP/Paperbound"
-test -f "$APP/Resources/hero.png"
-for n in $(seq -w 1 12); do test -f "$APP/Resources/impact-$n.wav"; done
+test ! -d "$APP/Resources"
+test -f "$APP/GameAssets/hero.png"
+for n in $(seq -w 1 12); do test -f "$APP/GameAssets/impact-$n.wav"; done
 test ! -e "$APP/embedded.mobileprovision"
 test ! -d "$APP/_CodeSignature"
 lipo "$APP/Paperbound" -verify_arch arm64
